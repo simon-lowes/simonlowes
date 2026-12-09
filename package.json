@@ -34,10 +34,10 @@
   "devDependencies": {
     "@astrojs/mdx": "^7.0.8",
     "@astrojs/sitemap": "^3.7.6",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.1",
     "@types/three": "^0.187.0",
     "@typescript-eslint/parser": "^8.74.0",
-    "@vitest/ui": "^5.1.0",
+    "@vitest/ui": "^5.1.1",
     "astro": "^7.4.13",
     "axe-core": "^4.14.1",
     "dotenv": "^18.0.10",
@@ -55,7 +55,7 @@
     "slate-dom": "^0.147.3",
     "stylelint": "^18.1.0",
     "stylelint-config-standard": "^41.1.0",
-    "vitest": "^5.0.0",
+    "vitest": "^5.1.1",
     "vitest-axe": "^0.1.0"
   },
   "dependencies": {
