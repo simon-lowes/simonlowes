@@ -24,13 +24,35 @@ for (const s of sites) {
       "console",
       (m) => m.type() === "error" && problems.push(`console: ${m.text().slice(0, 200)}`)
     );
-    page.on("requestfailed", (r) => problems.push(`request failed: ${r.url().slice(0, 150)}`));
+    // A cancelled request (net::ERR_ABORTED) is not a fault: the Bandcamp player's
+    // HEAD probes and its iframe size switch report as aborted while working fine.
+    page.on("requestfailed", (r) => {
+      const err = r.failure()?.errorText ?? "";
+      if (err !== "net::ERR_ABORTED")
+        problems.push(`request failed (${err}): ${r.url().slice(0, 150)}`);
+    });
     try {
-      const resp = await page.goto(s.url, { waitUntil: "networkidle", timeout: 45_000 });
-      if (!resp || resp.status() >= 400) problems.push(`HTTP ${resp?.status()}`);
+      // Read the document response before waiting for the network to settle: a
+      // Cloudflare challenge page never goes idle, so waiting first only ever
+      // reported a timeout and hid the cause.
+      const resp = await page.goto(s.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       const title = await page.title();
-      if (/just a moment|attention required|access denied/i.test(title))
-        problems.push(`challenge page: "${title}"`);
+      if (
+        resp?.headers()["cf-mitigated"] === "challenge" ||
+        /just a moment|attention required|access denied/i.test(title)
+      ) {
+        problems.push(
+          `challenged by Cloudflare bot protection (HTTP ${resp?.status()}, "${title}"): ` +
+            "the check could not see the page; this is not by itself an outage"
+        );
+        await page.close();
+        report.push({ site: s.name, url: s.url, viewport: `${vp.width}x${vp.height}`, problems });
+        continue;
+      }
+      if (!resp || resp.status() >= 400) problems.push(`HTTP ${resp?.status()}`);
+      await page
+        .waitForLoadState("networkidle", { timeout: 45_000 })
+        .catch(() => problems.push("network did not go idle within 45 s"));
       const brokenImgs = await page.$$eval(
         "img",
         (els) => els.filter((i) => i.complete && i.naturalWidth === 0).length
