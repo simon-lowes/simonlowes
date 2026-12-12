@@ -124,23 +124,25 @@ const NOISE_FRAGMENT = /* glsl */ `
     vec3 color = vec3(0.0);
 
     // --- Milky Way band: diagonal, dusty, threaded with cyan -------------
-    float ang = -0.62;
+    // Subtle seeded tilt (-0.76..-0.48 rad) so every visit feels distinct
+    float ang = -0.62 + sin(uSeed * 1.7) * 0.14;
     mat2 bandRot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
-    vec2 bp = bandRot * (p - vec2(0.05, -0.02));
+    vec2 bp = bandRot * (p - vec2(0.05 + cos(uSeed) * 0.06, -0.02 + sin(uSeed) * 0.04));
     float bandProfile = exp(-bp.y * bp.y * 14.0);
     float bandNoise = fbm(bp * vec2(1.6, 4.0) + vec2(t * 0.6, 0.0) + uSeed);
     float dust = smoothstep(0.05, 0.6, fbm(bp * vec2(3.5, 9.0) - vec2(t * 0.4, 0.0) + 9.1));
     float band = bandProfile * smoothstep(-0.55, 0.65, bandNoise) * (1.0 - dust * 0.75);
     vec3 bandColor = mix(uDust, uCyan, smoothstep(0.0, 0.2, abs(bp.y)) * 0.55);
-    color += bandColor * band * 0.16;
+    color += bandColor * band * 0.17;
     // Faint haze around the band so it does not look cut out
-    color += mix(uViolet, uCyan, 0.5) * exp(-bp.y * bp.y * 3.0) * 0.02;
+    color += mix(uViolet, uCyan, 0.5) * exp(-bp.y * bp.y * 3.0) * 0.024;
 
-    // --- Nebula clouds ---------------------------------------------------
-    color += cloud(p, vec2(-0.42, 0.22), 0.34, uCyan, t, 3.7) * 0.55;
-    color += cloud(p, vec2(0.46, -0.16), 0.40, uMagenta, -t, 8.2) * 0.5;
-    color += cloud(p, vec2(0.12, 0.34), 0.26, uViolet, t * 0.7, 14.9) * 0.42;
-    color += cloud(p, vec2(-0.2, -0.36), 0.22, mix(uMagenta, uViolet, 0.5), -t * 0.8, 21.3) * 0.3;
+    // --- Nebula clouds (gently anchored by seed) -------------------------
+    vec2 seedDrift = vec2(sin(uSeed * 0.9), cos(uSeed * 1.3)) * 0.08;
+    color += cloud(p, vec2(-0.42, 0.22) + seedDrift, 0.36, uCyan, t, 3.7) * 0.58;
+    color += cloud(p, vec2(0.46, -0.16) - seedDrift, 0.42, uMagenta, -t, 8.2) * 0.52;
+    color += cloud(p, vec2(0.14, 0.34) + seedDrift.yx, 0.28, uViolet, t * 0.7, 14.9) * 0.44;
+    color += cloud(p, vec2(-0.22, -0.36) - seedDrift.yx, 0.24, mix(uMagenta, uViolet, 0.5), -t * 0.8, 21.3) * 0.32;
 
     // --- Deep space ambient: barely-there gradient so black is not flat ---
     color += mix(vec3(0.010, 0.008, 0.024), vec3(0.004, 0.012, 0.020), vUv.y);

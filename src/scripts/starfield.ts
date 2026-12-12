@@ -354,9 +354,11 @@ export class Starfield {
   // Always-on deep-sky backdrop (Milky Way band + nebula clouds)
   private backdrop: DeepSkyBackdrop;
 
-  // Hero galaxy particle system (cloud <-> spiral, surges on interaction)
+  // Hero galaxy particle system (unpredictable astronomical formations + shockwaves)
   private galaxy: HeroGalaxy;
   private lastFrameSeconds = 0;
+  private warpBoost = 0;
+  private paused = false;
 
   // Journey state for realistic encounter system
   private journeyTime = 0; // Seconds since start
@@ -444,6 +446,7 @@ export class Starfield {
       Math.min(window.devicePixelRatio, this.qualityConfig.pixelRatioLimit)
     );
     this.galaxy.setAspect(this.camera.aspect);
+    this.galaxy.onFormationChange(() => this.emitCosmosState());
     this.scene.add(this.galaxy.points);
     this.createDiffractionSpikes(); // JWST-style spikes on brightest stars
 
@@ -458,10 +461,12 @@ export class Starfield {
     this.handlePointerMove = this.handlePointerMove.bind(this);
 
     window.addEventListener("resize", this.handleResize);
-    // A click or tap anywhere, and each navigation, brings out more stars
+    // A click or tap anywhere, and each navigation, triggers a supernova shockwave
     document.addEventListener("pointerdown", this.handleSurge, { passive: true });
     document.addEventListener("pointermove", this.handlePointerMove, { passive: true });
     document.addEventListener("astro:page-load", this.handleSurge);
+
+    this.emitCosmosState();
   }
 
   /**
@@ -576,8 +581,64 @@ export class Starfield {
     };
   }
 
-  private handleSurge(): void {
+  private handleSurge(event?: Event): void {
+    if (event && "clientX" in event && "clientY" in event) {
+      const pe = event as PointerEvent;
+      // Ignore clicks directly on the sky-shift button (which triggers its own full shift)
+      const target = pe.target as HTMLElement | null;
+      if (target?.closest?.("[data-cosmos-shift], [data-cosmos-toggle]")) return;
+      const ndcX = (pe.clientX / window.innerWidth) * 2 - 1;
+      const ndcY = -((pe.clientY / window.innerHeight) * 2 - 1);
+      this.galaxy.surge(ndcX, ndcY);
+      this.warpBoost = Math.min(this.warpBoost + 0.9, 2.2);
+      return;
+    }
     this.galaxy.surge();
+    this.warpBoost = Math.min(this.warpBoost + 1.6, 2.8);
+    this.emitCosmosState();
+  }
+
+  public shiftFormation(): void {
+    this.galaxy.shiftFormation();
+    this.warpBoost = 3.2;
+    this.createShootingStar();
+    if (this.paused) {
+      // Advance a beat so the shift is visible even when paused, then resume gently
+      this.paused = false;
+      this.start();
+    }
+    this.emitCosmosState();
+  }
+
+  public togglePause(): boolean {
+    this.paused = !this.paused;
+    if (this.paused) {
+      this.stop();
+    } else {
+      this.start();
+    }
+    this.emitCosmosState();
+    return this.paused;
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public getFormationLabel(): string {
+    return this.galaxy.getFormationLabel();
+  }
+
+  private emitCosmosState(): void {
+    window.dispatchEvent(
+      new CustomEvent("cosmos:state", {
+        detail: {
+          formation: this.galaxy.getFormationLabel(),
+          formationId: this.galaxy.getFormationId(),
+          paused: this.paused,
+        },
+      })
+    );
   }
 
   private handlePointerMove(event: PointerEvent): void {
@@ -1135,7 +1196,9 @@ export class Starfield {
           vec3 accumulatedColor = vec3(0.0);
           float accumulatedAlpha = 0.0;
 
-          vec3 currentPos = rayOrigin;
+          // Interleaved hash jitter removes raymarching slice banding cleanly
+          float rayJitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          vec3 currentPos = rayOrigin + rayDir * (STEP_SIZE * rayJitter);
 
           for (int i = 0; i < MAX_STEPS; i++) {
             float density = nebulaDensity(currentPos);
@@ -1488,51 +1551,50 @@ export class Starfield {
    */
   private renderPlanetaryNebula(
     noise: SimplexNoise,
-    x: number,
-    y: number,
+    _x: number,
+    _y: number,
     normalizedDist: number,
     angle: number,
     layer: number,
     primary: THREE.Color,
     secondary: THREE.Color
   ): [number, number, number, number] {
-    // Ring structure - bright at specific radius
-    const ringRadius = 0.4 + layer * 0.15;
-    const ringWidth = 0.15;
-    const ringDist = Math.abs(normalizedDist - ringRadius);
+    // Smooth Gaussian shell without seam discontinuity (sample noise on unit circle)
+    const ringRadius = 0.38 + layer * 0.14;
+    const ringWidth = 0.13;
+    const ringDelta = (normalizedDist - ringRadius) / ringWidth;
+    let alpha = Math.exp(-ringDelta * ringDelta * 1.4);
 
-    let alpha = 0;
-    if (ringDist < ringWidth) {
-      alpha = 1 - ringDist / ringWidth;
-    }
+    // Seamless angular turbulence
+    const nx = Math.cos(angle) * 1.8;
+    const ny = Math.sin(angle) * 1.8;
+    const noiseVal = noise.fbm(nx + layer * 2.1, ny + normalizedDist * 2.2, 3);
+    alpha *= 0.65 + noiseVal * 0.35;
 
-    // Add some asymmetry with noise
-    const noiseVal = noise.noise2D(angle * 2, normalizedDist * 5);
-    alpha *= 0.7 + noiseVal * 0.3;
+    // Soft outer radial falloff so sprite edges vanish cleanly
+    alpha *= Math.max(0, 1 - Math.pow(normalizedDist, 2.2));
 
-    // Central star remnant (very bright small core)
-    if (normalizedDist < 0.1) {
-      alpha += (1 - normalizedDist / 0.1) * 2;
-    }
+    // Delicate central white-dwarf glow
+    const coreGlow = Math.exp(-normalizedDist * normalizedDist * 140) * 1.1;
+    alpha += coreGlow;
 
-    // Outer ring is more hydrogen (red), inner is oxygen (teal)
-    const colorMix = normalizedDist;
+    const colorMix = Math.min(1, Math.max(0, normalizedDist));
     const r = (primary.r * (1 - colorMix) + secondary.r * colorMix) * 255;
     const g = (primary.g * (1 - colorMix) + secondary.g * colorMix) * 255;
     const b = (primary.b * (1 - colorMix) + secondary.b * colorMix) * 255;
 
-    return [r, g, b, alpha * 60];
+    return [r, g, b, Math.max(0, alpha * 55)];
   }
 
   /**
-   * Render pillar nebula - Pillars of Creation style dust columns
+   * Render pillar nebula - soft organic cosmic dust plumes with ionized rims
    */
   private renderPillarNebula(
     noise: SimplexNoise,
     x: number,
     y: number,
     normalizedDist: number,
-    angle: number,
+    _angle: number,
     layer: number,
     primary: THREE.Color,
     secondary: THREE.Color
@@ -1541,37 +1603,23 @@ export class Starfield {
     const normalizedY = y / resolution;
     const normalizedX = x / resolution;
 
-    // Create vertical pillar structures
-    const pillarNoise = noise.fbm(normalizedX * 8, normalizedY * 2, 4);
-    const pillarShape = Math.sin(normalizedX * Math.PI * 3) * 0.5 + 0.5;
+    // Domain-warped organic plumes instead of hard periodic vertical ribs
+    const warpX = noise.fbm(normalizedX * 3.0 + layer, normalizedY * 2.5, 3) * 0.25;
+    const warpY = noise.fbm(normalizedX * 2.5, normalizedY * 3.0 - layer, 3) * 0.25;
+    const plume = noise.fbm((normalizedX + warpX) * 4.2, (normalizedY + warpY) * 2.4, 4);
 
-    // Pillars taper toward top
-    const taperFactor = 1 - normalizedY * 0.6;
+    // Gentle radial envelope so plumes dissolve softly on all sides
+    const radialFade = Math.exp(-normalizedDist * normalizedDist * 2.6);
+    const verticalBias = 0.45 + 0.55 * (1 - normalizedY * 0.5);
+    const density = Math.max(0, (plume + 0.35) / 1.35) * radialFade * verticalBias;
+    const rim = Math.max(0, 1 - Math.abs(plume - 0.15) * 4.0) * radialFade;
 
-    let alpha = pillarShape * taperFactor;
-    alpha *= Math.pow((pillarNoise + 1) / 2, 0.8);
+    const colorMix = Math.min(1, rim * 0.85);
+    const r = (primary.r * (1 - colorMix) + secondary.r * colorMix) * 255 * (1 + rim * 0.35);
+    const g = (primary.g * (1 - colorMix) + secondary.g * colorMix) * 255 * (1 + rim * 0.35);
+    const b = (primary.b * (1 - colorMix) + secondary.b * colorMix) * 255 * (1 + rim * 0.35);
 
-    // Bright edges where starlight hits dust (photo-evaporation)
-    const edgeNoise = noise.noise2D(normalizedX * 15, normalizedY * 8);
-    const edgeBrightness = Math.abs(edgeNoise) > 0.5 ? (Math.abs(edgeNoise) - 0.5) * 2 : 0;
-
-    // Dark dust interior, bright ionized edges
-    let color: THREE.Color;
-    if (edgeBrightness > 0.3) {
-      color = secondary; // Bright orange/yellow edge
-    } else {
-      color = primary; // Dark brown dust
-    }
-
-    const brightnessMod = 1 + edgeBrightness;
-    const r = color.r * 255 * brightnessMod;
-    const g = color.g * 255 * brightnessMod;
-    const b = color.b * 255 * brightnessMod;
-
-    // Fade at edges of frame
-    alpha *= Math.max(0, 1 - normalizedDist * 0.8);
-
-    return [r, g, b, alpha * 70 * (1 - layer * 0.15)];
+    return [r, g, b, Math.max(0, (density * 0.85 + rim * 0.3) * 62 * (1 - layer * 0.14))];
   }
 
   /**
@@ -2549,9 +2597,19 @@ export class Starfield {
     // Normalize direction
     const len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
 
-    // Create trail using multiple sprites of decreasing opacity
-    const trailLength = 8;
-    const baseSize = 2 + Math.random() * 2;
+    // Create trail using multiple sprites of decreasing opacity;
+    // 1-in-3 spawns a rare cyan or magenta cosmic ion comet
+    const cometRoll = Math.random();
+    const isCyanComet = cometRoll < 0.22;
+    const isMagentaComet = cometRoll >= 0.22 && cometRoll < 0.36;
+    const trailLength = isCyanComet || isMagentaComet ? 11 : 8;
+    const baseSize = (isCyanComet || isMagentaComet ? 3.2 : 2) + Math.random() * 2;
+    const midTint = isCyanComet ? "0, 212, 255" : isMagentaComet ? "255, 63, 180" : "200, 220, 255";
+    const outerTint = isCyanComet
+      ? "0, 180, 255"
+      : isMagentaComet
+        ? "180, 60, 255"
+        : "150, 180, 255";
 
     for (let i = 0; i < trailLength; i++) {
       const canvas = document.createElement("canvas");
@@ -2562,8 +2620,8 @@ export class Starfield {
       const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
       const alpha = 1 - i / trailLength;
       gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-      gradient.addColorStop(0.3, `rgba(200, 220, 255, ${alpha * 0.6})`);
-      gradient.addColorStop(1, `rgba(150, 180, 255, 0)`);
+      gradient.addColorStop(0.35, `rgba(${midTint}, ${alpha * 0.72})`);
+      gradient.addColorStop(1, `rgba(${outerTint}, 0)`);
 
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, 32, 32);
@@ -2577,7 +2635,7 @@ export class Starfield {
       });
 
       const sprite = new THREE.Sprite(material);
-      const spriteSize = baseSize * (1 - i * 0.08);
+      const spriteSize = baseSize * (1 - i * 0.065);
       sprite.scale.set(spriteSize, spriteSize, 1);
 
       // Position along trail
@@ -2874,15 +2932,27 @@ export class Starfield {
     this.camera.rotation.y += (this.targetRotationY - this.camera.rotation.y) * 0.05;
     this.camera.rotation.x += (this.targetRotationX - this.camera.rotation.x) * 0.05;
 
+    // Hero galaxy timeline (morph, spin, surge decay)
+    const frameDelta = this.lastFrameSeconds > 0 ? elapsedTime - this.lastFrameSeconds : 0;
+    this.lastFrameSeconds = elapsedTime;
+    const clampedDt = Math.min(Math.max(frameDelta, 0), 0.1);
+
+    // Decay warp boost smoothly and give HIGH+ chromatic aberration a subtle lens flare
+    if (this.warpBoost > 0.005) {
+      this.warpBoost *= Math.exp(-clampedDt * 2.4);
+      if (this.warpBoost < 0.005) this.warpBoost = 0;
+    }
+    if (this.chromaticEffect) {
+      const ca = 0.0008 + this.warpBoost * 0.00055;
+      this.chromaticEffect.offset.set(ca, ca);
+    }
+
     // FORWARD MOTION: Move stars toward camera
     this.updateForwardMotion();
 
     // Update shooting stars (timer-based, see encounters.ts)
     this.updateShootingStars(currentTime);
 
-    // Hero galaxy timeline (morph, spin, surge decay)
-    const frameDelta = this.lastFrameSeconds > 0 ? elapsedTime - this.lastFrameSeconds : 0;
-    this.lastFrameSeconds = elapsedTime;
     this.galaxy.update(elapsedTime, frameDelta);
 
     // Deep-sky backdrop: drift, parallax and (when due) a noise re-render
@@ -2903,13 +2973,14 @@ export class Starfield {
   private updateForwardMotion(): void {
     const spreadX = 2500;
     const spreadY = 2500;
+    const speedMultiplier = 1 + this.warpBoost;
 
     // Update each star layer
     this.layers.forEach((layer) => {
       const positions = layer.geometry.attributes.position.array as Float32Array;
       const count = positions.length / 3;
 
-      const layerSpeed = FORWARD_SPEED * layer.parallaxFactor * 10;
+      const layerSpeed = FORWARD_SPEED * speedMultiplier * layer.parallaxFactor * 10;
 
       for (let i = 0; i < count; i++) {
         const i3 = i * 3;
@@ -3314,6 +3385,27 @@ export class Starfield {
 // ============================================
 
 let starfieldInstance: Starfield | null = null;
+let cosmosEventsBound = false;
+
+function onCosmosShift(): void {
+  starfieldInstance?.shiftFormation();
+}
+
+function onCosmosTogglePause(): void {
+  starfieldInstance?.togglePause();
+}
+
+function onCosmosRequestState(): void {
+  if (!starfieldInstance) return;
+  window.dispatchEvent(
+    new CustomEvent("cosmos:state", {
+      detail: {
+        formation: starfieldInstance.getFormationLabel(),
+        paused: starfieldInstance.isPaused(),
+      },
+    })
+  );
+}
 
 export function initStarfield(canvas: HTMLCanvasElement): void {
   if (starfieldInstance) {
@@ -3321,6 +3413,21 @@ export function initStarfield(canvas: HTMLCanvasElement): void {
   }
   starfieldInstance = new Starfield(canvas);
   starfieldInstance.start();
+
+  if (!cosmosEventsBound) {
+    cosmosEventsBound = true;
+    window.addEventListener("cosmos:shift", onCosmosShift);
+    window.addEventListener("cosmos:toggle-pause", onCosmosTogglePause);
+    window.addEventListener("cosmos:request-state", onCosmosRequestState);
+  }
+}
+
+export function shiftCosmos(): void {
+  starfieldInstance?.shiftFormation();
+}
+
+export function toggleCosmosPause(): boolean {
+  return starfieldInstance ? starfieldInstance.togglePause() : false;
 }
 
 export function updateParallax(_normalizedX: number, _normalizedY: number): void {
@@ -3328,6 +3435,12 @@ export function updateParallax(_normalizedX: number, _normalizedY: number): void
 }
 
 export function cleanup(): void {
+  if (cosmosEventsBound) {
+    cosmosEventsBound = false;
+    window.removeEventListener("cosmos:shift", onCosmosShift);
+    window.removeEventListener("cosmos:toggle-pause", onCosmosTogglePause);
+    window.removeEventListener("cosmos:request-state", onCosmosRequestState);
+  }
   if (starfieldInstance) {
     starfieldInstance.destroy();
     starfieldInstance = null;

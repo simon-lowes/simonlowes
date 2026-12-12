@@ -73,6 +73,7 @@ const platforms: Platform[] = [
           rel="noopener noreferrer"
           aria-label={`${p.label} (opens in new tab)`}
           data-social={p.id}
+          data-label={p.icon.title}
           style={`--brand: #${p.icon.hex}`}
         >
           <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true">
