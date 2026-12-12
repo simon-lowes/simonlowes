@@ -160,7 +160,7 @@ const nativeLabel = `Site player: ${artistName}`;
     border: 0;
   }
 
-  /* The glass bar: same slot, width formula and glass as the old audio player */
+  /* The glass bar: sculpted optical quartz frame perched at the top of the cosmos */
   .bc-player {
     --bc-h: 42px;
 
@@ -171,26 +171,55 @@ const nativeLabel = `Site player: ${artistName}`;
     width: calc((100% - var(--h-inset)) * var(--content-w));
     max-width: calc((1200px - var(--h-inset)) * var(--content-w));
     box-sizing: border-box;
-    padding: 0.5rem;
-    background: rgb(var(--color-surface-rgb) / 18%);
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    padding: 0.45rem;
+    background:
+      linear-gradient(180deg var(--in-oklab), rgb(255 255 255 / 5%) 0%, rgb(255 255 255 / 0%) 55%),
+      var(--color-glass-bg);
+    border: 1px solid var(--color-glass-border);
+    border-radius: 14px;
+    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
     box-shadow:
-      0 8px 32px rgb(0 0 0 / 40%),
-      0 0 40px rgb(var(--color-accent-rgb) / 3%),
-      inset 0 1px 0 rgb(255 255 255 / 5%);
+      0 14px 40px rgb(0 0 0 / 50%),
+      0 0 48px rgb(var(--color-accent-rgb) / 5%),
+      inset 0 1px 0 var(--color-glass-rim),
+      inset 0 -1px 0 rgb(0 0 0 / 32%);
     color: var(--color-text-primary);
     font-family: var(--font-sans);
+    isolation: isolate;
     z-index: 99;
+    transition:
+      border-color 0.35s var(--ease-out-expo),
+      box-shadow 0.35s var(--ease-out-expo);
+  }
+
+  .bc-player.is-loaded {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      180deg var(--in-oklab),
+      rgb(22 24 36 / 92%) 0%,
+      rgb(12 13 21 / 95%) 100%
+    );
+  }
+
+  .bc-player:hover,
+  .bc-player.is-playing {
+    border-color: var(--color-glass-border-hover);
+    box-shadow:
+      0 16px 44px rgb(0 0 0 / 55%),
+      0 0 56px rgb(var(--color-accent-rgb) / 10%),
+      inset 0 1px 0 rgb(255 255 255 / 14%),
+      inset 0 -1px 0 rgb(0 0 0 / 32%);
   }
 
   .bc-player__frame {
     position: relative;
     height: var(--bc-h);
-    border-radius: 8px;
+    border-radius: 9px;
     overflow: hidden;
+    background: rgb(var(--color-bg-rgb) / 30%);
+    transition: background 0.3s ease;
   }
 
   /* Facade: shown until the embed is ready, or for good when no ID is set */
@@ -200,7 +229,7 @@ const nativeLabel = `Site player: ${artistName}`;
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0 0.5rem;
+    padding: 0 0.6rem;
     color: inherit;
     text-decoration: none;
     transition:
@@ -221,13 +250,13 @@ const nativeLabel = `Site player: ${artistName}`;
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    border: 1px solid rgb(var(--color-accent-rgb) / 20%);
+    border: 1px solid rgb(var(--color-accent-rgb) / 28%);
     border-radius: 50%;
     background: var(--color-interactive-bg);
     transition:
       background 0.2s ease,
       box-shadow 0.3s ease,
-      transform 0.15s ease;
+      transform 0.25s var(--ease-spring);
   }
 
   .bc-player__mark img {
@@ -237,8 +266,8 @@ const nativeLabel = `Site player: ${artistName}`;
 
   .bc-player__facade:hover .bc-player__mark {
     background: var(--color-interactive-bg-hover);
-    box-shadow: 0 0 20px rgb(var(--color-accent-rgb) / 30%);
-    transform: scale(1.05);
+    box-shadow: 0 0 22px rgb(var(--color-accent-rgb) / 38%);
+    transform: scale(1.06);
   }
 
   .bc-player__text {
@@ -272,7 +301,7 @@ const nativeLabel = `Site player: ${artistName}`;
   .bc-player__cta {
     flex-shrink: 0;
     font-size: 0.8125rem;
-    font-weight: 500;
+    font-weight: 550;
     line-height: 1.2;
     color: var(--color-text-secondary);
     white-space: nowrap;
@@ -301,15 +330,19 @@ const nativeLabel = `Site player: ${artistName}`;
     display: none;
   }
 
+  /* Staying a hair under 1 keeps Chromium's compositor on the blended render
+     pass instead of the direct-overlay OOPIF path, which can punch a Y-flipped
+     transparent cutout over the underlying WebGL starfield canvas. */
   .bc-player.is-loaded .bc-player__embed {
-    opacity: 1;
+    opacity: 0.996;
   }
 
   /* Bandcamp's dark theme draws its own #303030 panel (transparent=true only
-     clears the margin around it). Paint the frame the same grey once the
-     player is up, so the bar reads as one panel rather than a box in a box. */
+     clears the margin around it). Blend the outer frame with a subtle vignette
+     into #303030 so the player sits cleanly inside the dark quartz bezel. */
   .bc-player.is-loaded .bc-player__frame {
-    background: #303030;
+    background: radial-gradient(ellipse at center, #303030 62%, #222328 100%);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
   }
 
   .bc-player.is-loaded .bc-player__facade {

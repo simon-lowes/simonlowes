@@ -91,39 +91,75 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
         padding-bottom: calc(
           var(--edge-gap) + var(--footer-h) + var(--edge-gap) + env(safe-area-inset-bottom)
         );
-        /* No horizontal padding - blog-container handles its own width */
         padding-left: 0;
         padding-right: 0;
         box-sizing: border-box;
         overflow: hidden;
       }
 
+      /* Self-sizing optical quartz reading folio — never stretches into empty space */
       .blog-container {
-        /* Unified width system - matches the player bar and footer */
+        position: relative;
         width: calc((100% - var(--h-inset)) * var(--content-w));
         max-width: calc((1200px - var(--h-inset)) * var(--content-w));
-        height: 100%;
+        height: auto;
+        max-height: 100%;
         overflow-y: auto;
-        background: rgba(15, 15, 15, 0.18);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 16px;
-        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
-        padding: 1.5rem 2rem 2rem;
-        color: #ffffff;
+        border-radius: 20px;
+        padding: clamp(1.35rem, 2.5vw, 2.25rem) clamp(1.25rem, 3.2vw, 2.75rem);
+        color: #fff;
         box-sizing: border-box;
       }
 
-      @media (max-width: 600px) {
-        .blog-content-wrapper {
-          /* No container padding - blog-container width formula handles margins */
-          padding-left: 0;
-          padding-right: 0;
+      /* Pure-CSS Scroll-Driven Reading Progress Hairline */
+      .blog-progress {
+        display: none;
+      }
+
+      @supports (animation-timeline: scroll()) {
+        @media (prefers-reduced-motion: no-preference) {
+          .blog-container {
+            scroll-timeline-name: --folio-scroll;
+            scroll-timeline-axis: block;
+          }
+
+          .blog-progress {
+            display: block;
+            position: sticky;
+            top: calc(-1 * clamp(1.35rem, 2.5vw, 2.25rem));
+            left: 0;
+            width: 100%;
+            height: 2px;
+            margin-bottom: -2px;
+            border-radius: 999px;
+            background: linear-gradient(
+              90deg var(--in-oklab),
+              var(--color-accent),
+              var(--color-magenta)
+            );
+            transform-origin: 0% 50%;
+            transform: scaleX(0);
+            z-index: 4;
+            pointer-events: none;
+            animation: folio-progress linear both;
+            animation-timeline: --folio-scroll;
+          }
         }
+      }
+
+      @keyframes folio-progress {
+        from {
+          transform: scaleX(0);
+        }
+
+        to {
+          transform: scaleX(1);
+        }
+      }
+
+      @media (width < 600px) {
         .blog-container {
-          /* More transparent on mobile to show starfield */
-          background: rgba(15, 15, 15, 0.18);
-          padding: 1.25rem 1.25rem 1.5rem;
-          border-radius: 12px;
+          border-radius: 16px;
         }
       }
     </style>
@@ -135,7 +171,8 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
     <SpaceBackground />
 
     <main class="blog-content-wrapper" id="main-content">
-      <article class="blog-container">
+      <article class="blog-container cosmic-glass">
+        <div class="blog-progress" aria-hidden="true"></div>
         <slot />
       </article>
     </main>

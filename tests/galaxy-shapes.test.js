@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_SPIRAL,
+  FORMATION_LABELS,
   cloudFormation,
+  helixFormation,
+  pulsarFormation,
+  ringFormation,
   seededRandom,
   spiralFormation,
 } from "../src/scripts/galaxy-shapes";
@@ -74,5 +78,29 @@ describe("cloudFormation", () => {
     // Mean sits near zero relative to the radius
     expect(Math.abs(sx / count)).toBeLessThan(DEFAULT_SPIRAL.radius * 0.05);
     expect(Math.abs(sy / count)).toBeLessThan(DEFAULT_SPIRAL.radius * 0.05);
+  });
+});
+
+describe("additional cosmic formations", () => {
+  const count = 3000;
+
+  it.each([
+    ["ring", ringFormation],
+    ["helix", helixFormation],
+    ["pulsar", pulsarFormation],
+  ])("%s formation produces valid finite coordinates and radial bounds", (id, fn) => {
+    const f = fn(count);
+    expect(FORMATION_LABELS[id]).toBeTruthy();
+    expect(f.positions).toHaveLength(count * 3);
+    expect(f.radial).toHaveLength(count);
+    for (let i = 0; i < count; i++) {
+      expect(Number.isFinite(f.positions[i * 3])).toBe(true);
+      expect(Number.isFinite(f.positions[i * 3 + 1])).toBe(true);
+      expect(Number.isFinite(f.positions[i * 3 + 2])).toBe(true);
+      expect(f.radial[i]).toBeGreaterThanOrEqual(0);
+      expect(f.radial[i]).toBeLessThanOrEqual(1);
+    }
+    const repeat = fn(count);
+    expect(repeat.positions[99]).toBe(f.positions[99]);
   });
 });

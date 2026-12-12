@@ -8,6 +8,7 @@ const posts = (await getCollection("blog"))
 
 const title = "Blog - Simon Lowes";
 const description = "Updates, notes, and thoughts from Simon Lowes.";
+const countLabel = posts.length === 1 ? "1 entry" : `${posts.length} entries`;
 ---
 
 <BlogLayout
@@ -16,13 +17,15 @@ const description = "Updates, notes, and thoughts from Simon Lowes.";
   canonicalUrl="https://simonlowes.com/blog/"
   ogType="website"
 >
-  <nav class="blog-nav">
+  <nav class="blog-nav" aria-label="Blog navigation">
     <a href="/">&larr; Back to home</a>
+    <span class="blog-nav__count">{countLabel}</span>
   </nav>
 
   <header class="blog-header">
+    <p class="blog-header__eyebrow">Dispatches</p>
     <h1 class="blog-header__title">Blog</h1>
-    <p class="blog-header__meta">Updates, notes, and thoughts.</p>
+    <p class="blog-header__meta">Updates, notes, and studio thoughts.</p>
   </header>
 
   {posts.length > 0 ? (
@@ -39,14 +42,19 @@ const description = "Updates, notes, and thoughts from Simon Lowes.";
               />
             )}
             <div class="blog-list__content">
-              <h2 class="blog-list__title">{post.data.title}</h2>
-              <span class="blog-list__date">
+              <div class="blog-list__row">
+                <h2 class="blog-list__title">{post.data.title}</h2>
+                <span class="blog-list__arrow" aria-hidden="true">
+                  &rarr;
+                </span>
+              </div>
+              <time class="blog-list__date" datetime={post.data.date.toISOString().slice(0, 10)}>
                 {post.data.date.toLocaleDateString("en-GB", {
+                  day: "2-digit",
+                  month: "short",
                   year: "numeric",
-                  month: "long",
-                  day: "numeric",
                 })}
-              </span>
+              </time>
               {post.data.description && (
                 <p class="blog-list__description">{post.data.description}</p>
               )}
@@ -56,34 +64,83 @@ const description = "Updates, notes, and thoughts from Simon Lowes.";
       ))}
     </ul>
   ) : (
-    <p style="text-align: center; opacity: 0.7; padding: 2rem;">No posts yet - check back soon.</p>
+    <p class="blog-empty">No posts yet — check back soon.</p>
   )}
 </BlogLayout>
 
 <style>
+  .blog-nav__count {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+  }
+
   .blog-list__link {
     display: flex;
-    gap: 1rem;
+    gap: 1.15rem;
     align-items: flex-start;
   }
+
   .blog-list__thumb {
-    width: 120px;
-    height: 80px;
+    width: 124px;
+    height: 82px;
     object-fit: cover;
     border-radius: 8px;
     flex-shrink: 0;
   }
+
   .blog-list__content {
     flex: 1;
     min-width: 0;
   }
-  @media (max-width: 600px) {
+
+  .blog-list__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .blog-list__arrow {
+    color: var(--color-text-muted);
+    font-size: 0.95rem;
+    transition:
+      color 0.2s ease,
+      transform 0.25s var(--ease-out-expo);
+  }
+
+  .blog-list__link:hover .blog-list__arrow {
+    color: var(--color-accent);
+    transform: translateX(4px);
+  }
+
+  .blog-empty {
+    text-align: center;
+    color: var(--color-text-muted);
+    padding: 2rem 0;
+  }
+
+  @media (width < 600px) {
     .blog-list__link {
       flex-direction: column;
     }
+
     .blog-list__thumb {
       width: 100%;
       height: 160px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .blog-list__arrow {
+      transition: none;
+    }
+
+    .blog-list__link:hover .blog-list__arrow {
+      transform: none;
     }
   }
 </style>
