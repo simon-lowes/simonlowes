@@ -143,7 +143,7 @@ TinaCMS was removed in September 2026 (its build step broke every deploy since M
 
 ## Deployment Build (Dokploy + Nixpacks)
 
-Dokploy builds the site with Nixpacks: `npm ci`, then `npm run build` (`astro build`). `nixpacks.toml` pins a newer nixpkgs archive so `nodejs_22` resolves to 22.23.x; Nixpacks' own archive gives 22.11.0, which Astro 7 refuses (`>=22.12.0`), and `package.json` `engines.node` records the same floor. If a deploy fails, read the log past the `npm ci` warnings: the real error is in the `npm run build` step.
+Dokploy builds the site with Nixpacks: `npm ci`, then `npm run build` (`astro build`). `nixpacks.toml` pins a newer nixpkgs archive so `nodejs_22` resolves to 22.24.0; Nixpacks' own archive gives 22.11.0. Astro raises its Node floor in patch releases (7.4.2 needs `>=22.23.4`), so when a Dependabot Astro bump merges and the live site stops updating, check the deploy log for "is not supported by Astro" and move the pin to a newer nixpkgs revision (`git ls-remote https://github.com/NixOS/nixpkgs.git refs/heads/nixpkgs-unstable`). `package.json` `engines.node` records the same floor. An old pin left every deploy failing from 2 November to 13 December 2026 while CI stayed green, because CI uses its own Node. If a deploy fails, read the log past the `npm ci` warnings: the real error is in the `npm run build` step.
 
 ## Starfield
 

@@ -3,10 +3,12 @@
 # Nixpacks can only pick a Node *major* version, and the nixpkgs archive
 # bundled with Nixpacks 1.41 resolves nodejs_22 to 22.11.0, which Astro 7
 # refuses ("Node.js v22.11.0 is not supported by Astro! >=22.12.0").
-# Pointing the setup phase at a newer nixpkgs archive gives nodejs_22 = 22.23.3,
-# which satisfies every engine range in the lockfile (Astro, Vite, jsdom, lint-staged).
+# Pointing the setup phase at a newer nixpkgs archive gives nodejs_22 = 22.24.0.
+# Astro's floor moves with its patch releases: Astro 7.4.2 (via @astrojs/telemetry)
+# needs >=22.23.4, and the previous pin (22.23.3) failed every deploy from
+# 2 Nov to 13 Dec 2026 with "Node.js v22.23.3 is not supported by Astro!".
 #
 # To bump later: pick a nixpkgs commit (https://channels.nixos.org/nixpkgs-unstable/git-revision)
 # and check pkgs/development/web/nodejs/v22.nix at that commit for the version.
 [phases.setup]
-nixpkgsArchive = "f9bce96a417afbb9c64725f8727e42efafeafc21"
+nixpkgsArchive = "5845f98838c97f955775009bea141c8e442b692c"
