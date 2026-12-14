@@ -59,7 +59,7 @@
     "vitest-axe": "^0.1.0"
   },
   "dependencies": {
-    "@astrojs/rss": "^4.0.19",
+    "@astrojs/rss": "^4.0.20",
     "@vite-pwa/astro": "^2.0.5",
     "gsap": "^3.15.1",
     "postprocessing": "^6.39.6",
