@@ -19,13 +19,13 @@ Official website for Simon Lowes, an alternative rock musician, singer-songwrite
 - **Linting:** ESLint + Stylelint
 - **Formatting:** Prettier (with prettier-plugin-astro)
 - **Pre-commit:** Husky + lint-staged
-- **Hosting:** Dokploy on VPS (self-hosted), IP 76.13.255.213
+- **Hosting:** Dokploy on VPS (self-hosted, `<VPS_ORIGIN_IP>`)
 - **Domain:** Cloudflare (DNS managed there)
 - **Internal domain:** simonlowes.simonlowes.cloud
 
 ## Hosting & Deployment
 
-- Self-hosted on Dokploy VPS at 76.13.255.213
+- Self-hosted on Dokploy VPS (`<VPS_ORIGIN_IP>`)
 - Domains: `simonlowes.com` and `www.simonlowes.com`
 - DNS managed via Cloudflare (A record + CNAME, proxied)
 - Email forwarding via SimpleLogin (MX records)

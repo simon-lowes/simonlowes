@@ -31,13 +31,15 @@ headers the Worker would send. The browser still talks only to
    Docker context path `workers/bandcamp-proxy/egress`.
 2. **Environment**: `EGRESS_TOKEN=<a long random string>` (for example
    `openssl rand -hex 32`). Keep it: the Worker needs the same value.
-3. **Domains** > add `relay-upstream.simonlowes.com`, container port `8787`,
-   HTTPS on with Let's Encrypt. In Cloudflare DNS add an **A** record
-   `relay-upstream` → `76.13.255.213`, **DNS only** (grey cloud): the Worker
-   must reach the VPS directly, not through the zone's bot protection.
-4. **Deploy**. `https://relay-upstream.simonlowes.com/healthz` answers `ok`.
+3. **Domains** > add `<RELAY_UPSTREAM_HOST>`, container port `8787`,
+   HTTPS on with Let's Encrypt. Point `<RELAY_UPSTREAM_HOST>` at `<VPS_ORIGIN_IP>`
+   via a **DNS only** (grey cloud) **A** record (with the VPS firewall restricted
+   to Cloudflare/authorised egress) or expose it over a Cloudflare Tunnel
+   protected by Cloudflare Access: the Worker must reach the helper directly,
+   not through the zone's bot protection.
+4. **Deploy**. `https://<RELAY_UPSTREAM_HOST>/healthz` answers `ok`.
 5. GitHub > Settings > Secrets and variables > Actions: **Variables** >
-   `RELAY_EGRESS_URL` = `https://relay-upstream.simonlowes.com`; **Secrets** >
+   `RELAY_EGRESS_URL` = `https://<RELAY_UPSTREAM_HOST>`; **Secrets** >
    `RELAY_EGRESS_TOKEN` = the token from step 2.
 6. Actions > **Deploy Bandcamp relay** > Run workflow. The job points the
    Worker at the helper and `/health` should report `ok: true`.
@@ -111,6 +113,16 @@ zone is on a different account, add `account_id` to `wrangler.toml`.
 - Nothing is cached except the hashed script, style and artwork files (one
   day at Cloudflare's edge). Audio is streamed through with `Range` requests
   and never stored.
+- `/EmbeddedPlayer/*` only serves releases listed in `ALLOWED_RELEASES`
+  (comma-separated `album=<id>` / `track=<id>` entries in `wrangler.toml`),
+  `POST` is restricted to `/stat_record` with a 64 KiB body cap, and `/api/*`
+  only permits `GET /api/stream/1/refresh` for `t4.bcbits.com/stream/*` URLs.
+- Localhost CORS and `frame-ancestors` entries are disabled by default; set
+  `ALLOW_LOCALHOST=true` only in local development.
+- The Worker enforces isolate-local per-IP rate limiting; pair it with
+  Cloudflare WAF Rate Limiting rules on `player.simonlowes.com` (especially on
+  `/EmbeddedPlayer/*`, `/stat_record`, and `/health`) for global edge
+  enforcement.
 - Play statistics (`/stat_record`) and stream-URL refreshes are passed to
   Bandcamp, with the page's `Referer`, so plays are attributed as usual.
 - The relay identifies itself with its own `User-Agent`. Bandcamp's bot

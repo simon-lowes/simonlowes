@@ -9,6 +9,8 @@ routes = [
 [vars]
 # Origins allowed to call /health and to frame the player
 ALLOWED_ORIGINS = "https://simonlowes.com,https://www.simonlowes.com,https://simonlowes.simonlowes.cloud"
+# Comma-separated Bandcamp release IDs (album=<id> or track=<id>) allowed on /EmbeddedPlayer/*
+ALLOWED_RELEASES = "album=2665327263"
 # The release the health check loads
 HEALTH_PATH = "/EmbeddedPlayer/album=2665327263/size=small/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/"
 # Where the egress helper (egress/) runs; empty means fetch Bandcamp directly,
