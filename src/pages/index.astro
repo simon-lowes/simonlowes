@@ -842,7 +842,17 @@ const releases = [
         }
       }
 
+      let activeCookieKeydown: ((_event: KeyboardEvent) => void) | null = null;
+
+      function teardownCookieKeydown(): void {
+        if (activeCookieKeydown) {
+          document.removeEventListener("keydown", activeCookieKeydown);
+          activeCookieKeydown = null;
+        }
+      }
+
       function initCookieNotice(): void {
+        teardownCookieKeydown();
         const notice = document.getElementById("cookie-message");
         if (!notice) return;
 
@@ -852,24 +862,28 @@ const releases = [
           return;
         }
         notice.hidden = false;
-        if (notice.dataset.bound === "true") return;
-        notice.dataset.bound = "true";
 
         const close = (): void => {
           saveDismissal();
           notice.hidden = true;
-          document.removeEventListener("keydown", onKeydown);
+          teardownCookieKeydown();
         };
         // A polite status region needs no focus and must not trap Tab;
         // Escape is a convenience while the notice is showing.
         const onKeydown = (event: KeyboardEvent): void => {
           if (event.key === "Escape" && !notice.hidden) close();
         };
-        notice.querySelector("[data-cookie-dismiss]")?.addEventListener("click", close);
+        activeCookieKeydown = onKeydown;
         document.addEventListener("keydown", onKeydown);
+
+        if (notice.dataset.bound !== "true") {
+          notice.dataset.bound = "true";
+          notice.querySelector("[data-cookie-dismiss]")?.addEventListener("click", close);
+        }
       }
 
       initCookieNotice();
+      document.addEventListener("astro:before-swap", teardownCookieKeydown);
       document.addEventListener("astro:page-load", initCookieNotice);
     </script>
     <script>
