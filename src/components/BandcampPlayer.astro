@@ -98,6 +98,13 @@ const nativeLabel = `Site player: ${artistName}`;
           <span class="bc-player__sub">
             {artistName}
             <span class="bc-player__native-count" data-native="count"></span>
+            <span
+              class="bc-player__native-status"
+              data-native="status"
+              role="status"
+              aria-live="polite"
+              hidden
+            ></span>
           </span>
           <div class="bc-player__seek">
             <span class="bc-player__time" data-native="current">
@@ -456,6 +463,14 @@ const nativeLabel = `Site player: ${artistName}`;
     margin-left: 0.25rem;
   }
 
+  .bc-player__native-status {
+    color: var(--color-accent);
+  }
+
+  .bc-player__native-status[hidden] {
+    display: none;
+  }
+
   .bc-player__seek {
     display: none;
     align-items: center;
@@ -628,6 +643,7 @@ const nativeLabel = `Site player: ${artistName}`;
 </style>
 
 <script>
+  import { PROBE_TIMEOUT_MS, fetchWithTimeout } from "../data/bandcamp";
   import { formatTime } from "../data/tracks";
   import type { SiteTrack } from "../data/tracks";
 
@@ -657,15 +673,19 @@ const nativeLabel = `Site player: ${artistName}`;
   const READY_MESSAGE = "playerinited";
 
   const probe = (url: string): Promise<void> =>
-    fetch(url, { method: "HEAD", mode: "no-cors", credentials: "omit", cache: "no-store" }).then(
-      () => undefined
-    );
+    fetchWithTimeout(
+      url,
+      { method: "HEAD", mode: "no-cors", credentials: "omit", cache: "no-store" },
+      PROBE_TIMEOUT_MS
+    ).then(() => undefined);
 
   interface NativePlayer {
     /** Reveal the native player (loads the first track on first call). */
     show: () => void;
     /** Hide it again, only when nothing is playing. Returns whether it did. */
     hideIfIdle: () => boolean;
+    /** Pause playback immediately (e.g. if detached during navigation). */
+    pause: () => void;
   }
 
   // ---------------------------------------------------------------------
@@ -689,6 +709,7 @@ const nativeLabel = `Site player: ${artistName}`;
     const seek = q<HTMLInputElement>("seek");
     const title = q<HTMLElement>("title");
     const count = q<HTMLElement>("count");
+    const status = q<HTMLElement>("status");
     const current = q<HTMLElement>("current");
     const duration = q<HTMLElement>("duration");
     if (!audio || !play || !seek || !title) return null;
@@ -699,6 +720,24 @@ const nativeLabel = `Site player: ${artistName}`;
     const embedLabel = root.getAttribute("aria-label") ?? "";
     const nativeLabel = root.dataset.nativeLabel ?? "Site player";
     if (tracks.length > 1) root.classList.add("has-many-tracks");
+
+    const setError = (message: string | null): void => {
+      if (message) {
+        root.classList.add("is-error");
+        root.classList.remove("is-playing");
+        play.setAttribute("aria-label", "Play");
+        if (status) {
+          status.textContent = ` · ${message}`;
+          status.hidden = false;
+        }
+      } else {
+        root.classList.remove("is-error");
+        if (status) {
+          status.textContent = "";
+          status.hidden = true;
+        }
+      }
+    };
 
     const setSeek = (position: number, total: number): void => {
       const ok = Number.isFinite(total) && total > 0;
@@ -730,6 +769,7 @@ const nativeLabel = `Site player: ${artistName}`;
       index = (i + tracks.length) % tracks.length;
       const track = tracks[index];
       if (!track) return;
+      setError(null);
       audio.src = track.src;
       title.textContent = track.title;
       if (count) count.textContent = tracks.length > 1 ? `· ${index + 1}/${tracks.length}` : "";
@@ -747,12 +787,16 @@ const nativeLabel = `Site player: ${artistName}`;
     prev?.addEventListener("click", () => loadTrack(index - 1, !audio.paused));
     next?.addEventListener("click", () => loadTrack(index + 1, !audio.paused));
     audio.addEventListener("play", () => {
+      setError(null);
       root.classList.add("is-playing");
       play.setAttribute("aria-label", "Pause");
     });
     audio.addEventListener("pause", () => {
       root.classList.remove("is-playing");
       play.setAttribute("aria-label", "Play");
+    });
+    audio.addEventListener("error", () => {
+      setError("Audio unavailable — listen on Bandcamp");
     });
     audio.addEventListener("ended", () => {
       if (tracks.length > 1) loadTrack(index + 1, true);
@@ -815,6 +859,9 @@ const nativeLabel = `Site player: ${artistName}`;
         root.setAttribute("aria-label", embedLabel);
         return true;
       },
+      pause: () => {
+        audio.pause();
+      },
     };
   }
 
@@ -842,6 +889,13 @@ const nativeLabel = `Site player: ${artistName}`;
     if (!frame) {
       // No release ID configured: native player if there are tracks, else facade
       native?.show();
+      const onDetachedSwap = (): void => {
+        if (!root.isConnected) {
+          native?.pause();
+          document.removeEventListener("astro:after-swap", onDetachedSwap);
+        }
+      };
+      document.addEventListener("astro:after-swap", onDetachedSwap);
       return;
     }
 
@@ -885,7 +939,11 @@ const nativeLabel = `Site player: ${artistName}`;
         return;
       }
       proxyTried = true;
-      fetch(proxyHealth, { mode: "cors", credentials: "omit", cache: "no-store" })
+      fetchWithTimeout(
+        proxyHealth,
+        { mode: "cors", credentials: "omit", cache: "no-store" },
+        PROBE_TIMEOUT_MS
+      )
         .then((response) => (response.ok ? response.json() : Promise.reject(new Error("health"))))
         .then((health: { ok?: boolean }) => {
           if (!root.isConnected) return;
@@ -918,10 +976,19 @@ const nativeLabel = `Site player: ${artistName}`;
       window.clearTimeout(graceTimer);
       window.removeEventListener("message", onMessage);
       wide.removeEventListener("change", load);
+      document.removeEventListener("astro:after-swap", onAfterSwap);
+    };
+
+    const onAfterSwap = (): void => {
+      if (!root.isConnected) {
+        native?.pause();
+        teardown();
+      }
     };
 
     const onMessage = (event: MessageEvent): void => {
       if (!root.isConnected) {
+        native?.pause();
         teardown();
         return;
       }
@@ -941,6 +1008,7 @@ const nativeLabel = `Site player: ${artistName}`;
       root.classList.add("is-loaded");
     };
     window.addEventListener("message", onMessage);
+    document.addEventListener("astro:after-swap", onAfterSwap);
 
     frame.addEventListener("load", () => {
       // The player script usually reports ready before `load` (which waits for
@@ -952,6 +1020,7 @@ const nativeLabel = `Site player: ${artistName}`;
     const load = (): void => {
       // The page may have been swapped by a view transition since this ran.
       if (!root.isConnected) {
+        native?.pause();
         teardown();
         return;
       }

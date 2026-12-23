@@ -23,6 +23,7 @@
     "lint:css:fix": "stylelint \"**/*.css\" --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "typecheck": "astro sync && tsc --noEmit",
     "prepare": "husky"
   },
   "engines": {

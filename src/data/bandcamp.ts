@@ -71,3 +71,33 @@ export function bandcampProxyEmbedUrl(release: BandcampRelease, size: BandcampSi
 export function bandcampProxyHealthUrl(): string {
   return `${BANDCAMP_PROXY_ORIGIN}/health`;
 }
+
+/**
+ * Maximum time to wait for a Bandcamp probe or relay /health response before
+ * falling back, so silent packet-dropping firewalls or Pi-hole rules cannot
+ * stall playback for OS TCP timeouts (60-120s).
+ */
+export const PROBE_TIMEOUT_MS = 4000;
+
+/**
+ * Issue a fetch request bounded by a timeout, preferring AbortSignal.timeout()
+ * with a safe AbortController fallback for older runtimes.
+ */
+export function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = PROBE_TIMEOUT_MS,
+  fetchFn: typeof fetch = fetch
+): Promise<Response> {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return fetchFn(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  }
+  if (typeof AbortController === "undefined") {
+    return fetchFn(url, init);
+  }
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  return fetchFn(url, { ...init, signal: controller.signal }).finally(() => {
+    globalThis.clearTimeout(timer);
+  });
+}

@@ -37,7 +37,9 @@ interface StellarClass {
   frequency: number; // Probability in visible star distribution
 }
 
-const STELLAR_CLASSIFICATION: Record<string, StellarClass> = {
+type StellarClassKey = "O" | "B" | "A" | "F" | "G" | "K" | "M";
+
+const STELLAR_CLASSIFICATION: Record<StellarClassKey, StellarClass> = {
   // Class O - Extremely hot blue giants (>30,000K)
   // Only ~1 in 3 million stars, but so luminous they're visible across galaxies
   O: {
@@ -169,7 +171,7 @@ class SimplexNoise {
   private perm: number[] = [];
 
   constructor(seed = Math.random()) {
-    const p = [];
+    const p: number[] = [];
     for (let i = 0; i < 256; i++) p[i] = i;
 
     // Shuffle based on seed
@@ -177,10 +179,13 @@ class SimplexNoise {
     for (let i = 255; i > 0; i--) {
       s = (s * 16807) % 2147483647;
       const j = Math.floor((s / 2147483647) * (i + 1));
-      [p[i], p[j]] = [p[j], p[i]];
+      const pi = p[i] ?? 0;
+      const pj = p[j] ?? 0;
+      p[i] = pj;
+      p[j] = pi;
     }
 
-    for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
+    for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255] ?? 0;
   }
 
   noise2D(x: number, y: number): number {
@@ -226,21 +231,24 @@ class SimplexNoise {
     if (t0 < 0) n0 = 0;
     else {
       t0 *= t0;
-      n0 = t0 * t0 * grad(this.perm[ii + this.perm[jj]], x0, y0);
+      const perm0 = this.perm[jj] ?? 0;
+      n0 = t0 * t0 * grad(this.perm[ii + perm0] ?? 0, x0, y0);
     }
 
     let t1 = 0.5 - x1 * x1 - y1 * y1;
     if (t1 < 0) n1 = 0;
     else {
       t1 *= t1;
-      n1 = t1 * t1 * grad(this.perm[ii + i1 + this.perm[jj + j1]], x1, y1);
+      const perm1 = this.perm[jj + j1] ?? 0;
+      n1 = t1 * t1 * grad(this.perm[ii + i1 + perm1] ?? 0, x1, y1);
     }
 
     let t2 = 0.5 - x2 * x2 - y2 * y2;
     if (t2 < 0) n2 = 0;
     else {
       t2 *= t2;
-      n2 = t2 * t2 * grad(this.perm[ii + 1 + this.perm[jj + 1]], x2, y2);
+      const perm2 = this.perm[jj + 1] ?? 0;
+      n2 = t2 * t2 * grad(this.perm[ii + 1 + perm2] ?? 0, x2, y2);
     }
 
     return 70 * (n0 + n1 + n2);
@@ -312,6 +320,123 @@ interface BrightStar {
   color: THREE.Color;
 }
 
+const MATERIAL_TEXTURE_KEYS = [
+  "map",
+  "alphaMap",
+  "aoMap",
+  "bumpMap",
+  "displacementMap",
+  "emissiveMap",
+  "envMap",
+  "lightMap",
+  "metalnessMap",
+  "normalMap",
+  "roughnessMap",
+  "specularMap",
+] as const;
+
+/**
+ * Dispose a Three.js material together with any owned texture maps or
+ * ShaderMaterial texture uniforms so GPU VRAM is freed.
+ */
+export function disposeMaterial(material: THREE.Material): void {
+  const matRecord = material as unknown as Record<string, unknown>;
+  for (const key of MATERIAL_TEXTURE_KEYS) {
+    const value = matRecord[key];
+    if (value && typeof (value as { dispose?: unknown }).dispose === "function") {
+      (value as { dispose: () => void }).dispose();
+    }
+  }
+
+  if ("uniforms" in material && material.uniforms && typeof material.uniforms === "object") {
+    for (const uniform of Object.values(
+      material.uniforms as Record<string, { value?: unknown } | undefined>
+    )) {
+      const val = uniform?.value;
+      if (val instanceof THREE.Texture) {
+        val.dispose();
+      }
+    }
+  }
+
+  material.dispose();
+}
+
+/**
+ * Recursively dispose a Three.js object's geometries, materials, and texture maps.
+ */
+export function disposeThreeObject(obj: THREE.Object3D): void {
+  if (obj instanceof THREE.Group) {
+    obj.children.forEach((child) => disposeThreeObject(child));
+  } else if (obj instanceof THREE.Mesh) {
+    obj.geometry.dispose();
+    if (Array.isArray(obj.material)) {
+      obj.material.forEach((m) => disposeMaterial(m));
+    } else {
+      disposeMaterial(obj.material);
+    }
+  } else if (obj instanceof THREE.Points) {
+    obj.geometry.dispose();
+    if (Array.isArray(obj.material)) {
+      obj.material.forEach((m) => disposeMaterial(m));
+    } else {
+      disposeMaterial(obj.material);
+    }
+  } else if (obj instanceof THREE.Sprite) {
+    disposeMaterial(obj.material);
+  }
+}
+
+/**
+ * Monotonic animation clock that tracks cumulative paused/hidden time so
+ * pause/resume and background tab switches never reset or jump animation time.
+ */
+export class AnimationClock {
+  private originMs: number | null = null;
+  private pausedAtMs: number | null = null;
+  private accumulatedPausedMs = 0;
+  private elapsedSeconds = 0;
+  private lastTickSeconds = 0;
+
+  public start(nowMs: number): void {
+    if (this.originMs === null) {
+      this.originMs = nowMs;
+      this.pausedAtMs = null;
+      return;
+    }
+    if (this.pausedAtMs !== null) {
+      this.accumulatedPausedMs += Math.max(0, nowMs - this.pausedAtMs);
+      this.pausedAtMs = null;
+    }
+  }
+
+  public pause(nowMs: number): void {
+    if (this.originMs !== null && this.pausedAtMs === null) {
+      this.pausedAtMs = nowMs;
+    }
+  }
+
+  public tick(nowMs: number): { elapsedSeconds: number; frameDeltaSeconds: number } {
+    if (this.originMs === null) {
+      this.originMs = nowMs;
+    }
+    if (this.pausedAtMs !== null) {
+      this.accumulatedPausedMs += Math.max(0, nowMs - this.pausedAtMs);
+      this.pausedAtMs = null;
+    }
+    const rawElapsed = Math.max(0, (nowMs - this.originMs - this.accumulatedPausedMs) * 0.001);
+    const elapsedSeconds = Math.max(this.elapsedSeconds, rawElapsed);
+    const frameDeltaSeconds = Math.max(0, elapsedSeconds - this.lastTickSeconds);
+    this.elapsedSeconds = elapsedSeconds;
+    this.lastTickSeconds = elapsedSeconds;
+    return { elapsedSeconds, frameDeltaSeconds };
+  }
+
+  public getElapsedSeconds(): number {
+    return this.elapsedSeconds;
+  }
+}
+
 export class Starfield {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -322,9 +447,11 @@ export class Starfield {
   private celestialBodies: CelestialBody[] = [];
   private parallax: ParallaxController;
   private lastTime = 0;
-  private startTime = 0;
+  private clock = new AnimationClock();
   private targetFps = 60;
   private frameInterval = 1000 / 60;
+  private reducedMotionQuery: MediaQueryList | null = null;
+  private reducedMotion = false;
 
   // Camera rotation targets for smooth steering
   private targetRotationX = 0;
@@ -356,7 +483,6 @@ export class Starfield {
 
   // Hero galaxy particle system (unpredictable astronomical formations + shockwaves)
   private galaxy: HeroGalaxy;
-  private lastFrameSeconds = 0;
   private warpBoost = 0;
   private paused = false;
 
@@ -372,7 +498,15 @@ export class Starfield {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.startTime = performance.now();
+
+    this.reducedMotionQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
+    if (this.reducedMotion) {
+      this.paused = true;
+    }
 
     // Initialize Three.js scene
     this.scene = new THREE.Scene();
@@ -430,8 +564,8 @@ export class Starfield {
       this.handleQualityChange(newConfig);
     });
 
-    // Initialize parallax controller (always full animation)
-    this.parallax = new ParallaxController(false);
+    // Initialize parallax controller respecting prefers-reduced-motion
+    this.parallax = new ParallaxController(this.reducedMotion);
 
     // Deep-sky backdrop behind everything (always present, scaled by tier)
     this.backdrop = new DeepSkyBackdrop(this.backdropSettings(), this.camera.aspect);
@@ -459,12 +593,16 @@ export class Starfield {
     this.animate = this.animate.bind(this);
     this.handleSurge = this.handleSurge.bind(this);
     this.handlePointerMove = this.handlePointerMove.bind(this);
+    this.handleVisibilityChange = this.handleVisibilityChange.bind(this);
+    this.handleReducedMotionChange = this.handleReducedMotionChange.bind(this);
 
     window.addEventListener("resize", this.handleResize);
     // A click or tap anywhere, and each navigation, triggers a supernova shockwave
     document.addEventListener("pointerdown", this.handleSurge, { passive: true });
     document.addEventListener("pointermove", this.handlePointerMove, { passive: true });
     document.addEventListener("astro:page-load", this.handleSurge);
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
+    this.reducedMotionQuery?.addEventListener?.("change", this.handleReducedMotionChange);
 
     this.emitCosmosState();
   }
@@ -582,6 +720,7 @@ export class Starfield {
   }
 
   private handleSurge(event?: Event): void {
+    if (this.paused) return;
     if (event && "clientX" in event && "clientY" in event) {
       const pe = event as PointerEvent;
       // Ignore clicks directly on the sky-shift button (which triggers its own full shift)
@@ -642,10 +781,31 @@ export class Starfield {
   }
 
   private handlePointerMove(event: PointerEvent): void {
+    if (this.paused) return;
     this.galaxy.setPointer(
       (event.clientX / window.innerWidth) * 2 - 1,
       -((event.clientY / window.innerHeight) * 2 - 1)
     );
+  }
+
+  private handleVisibilityChange(): void {
+    if (document.hidden) {
+      this.clock.pause(performance.now());
+    } else if (!this.paused) {
+      const now = performance.now();
+      this.lastTime = now;
+      this.clock.start(now);
+    }
+  }
+
+  private handleReducedMotionChange(event: MediaQueryListEvent): void {
+    this.reducedMotion = event.matches;
+    if (this.reducedMotion && !this.paused) {
+      this.paused = true;
+      this.stop();
+      this.renderStaticFrame();
+      this.emitCosmosState();
+    }
   }
 
   private backdropSettings(): DeepSkySettings {
@@ -704,11 +864,14 @@ export class Starfield {
    * Get a random stellar class based on realistic frequency distribution
    * Returns the spectral class key (O, B, A, F, G, K, M)
    */
-  private getRandomStellarClass(): string {
+  private getRandomStellarClass(): StellarClassKey {
     const roll = Math.random();
     let cumulative = 0;
 
-    for (const [classKey, classData] of Object.entries(STELLAR_CLASSIFICATION)) {
+    for (const [classKey, classData] of Object.entries(STELLAR_CLASSIFICATION) as [
+      StellarClassKey,
+      StellarClass,
+    ][]) {
       cumulative += classData.frequency;
       if (roll < cumulative) {
         return classKey;
@@ -724,7 +887,7 @@ export class Starfield {
   private getRealisticStarProperties(): {
     color: THREE.Color;
     brightness: number;
-    stellarClass: string;
+    stellarClass: StellarClassKey;
     isSupergiant: boolean;
     isRedGiant: boolean;
   } {
@@ -806,12 +969,13 @@ export class Starfield {
       // Size is now driven by stellar classification brightness
       // Far layer base sizes are small, but scale with stellar brightness
       const baseSize = 0.2 + Math.random() * 0.3;
-      farSizes[i] = baseSize * starProps.brightness;
+      let size = baseSize * starProps.brightness;
 
       // Rare supergiants get extra size boost
       if (starProps.isSupergiant || starProps.isRedGiant) {
-        farSizes[i] *= 1.5;
+        size *= 1.5;
       }
+      farSizes[i] = size;
 
       farColorArray[i3] = starProps.color.r;
       farColorArray[i3 + 1] = starProps.color.g;
@@ -864,14 +1028,15 @@ export class Starfield {
 
       // Mid layer stars are medium sized, scaled by stellar brightness
       const baseSize = 0.5 + Math.random() * 0.5;
-      midSizes[i] = baseSize * starProps.brightness;
+      let size = baseSize * starProps.brightness;
 
       // Supergiants and red giants are significantly larger
       if (starProps.isSupergiant) {
-        midSizes[i] *= 2.0;
+        size *= 2.0;
       } else if (starProps.isRedGiant) {
-        midSizes[i] *= 1.8;
+        size *= 1.8;
       }
+      midSizes[i] = size;
 
       midColorArray[i3] = starProps.color.r;
       midColorArray[i3 + 1] = starProps.color.g;
@@ -925,40 +1090,44 @@ export class Starfield {
 
     for (let i = 0; i < nearCount; i++) {
       const i3 = i * 3;
-      nearPositions[i3] = (Math.random() - 0.5) * spreadX;
-      nearPositions[i3 + 1] = (Math.random() - 0.5) * spreadY;
-      nearPositions[i3 + 2] = nearZMin + Math.random() * (nearZMax - nearZMin);
+      const x = (Math.random() - 0.5) * spreadX;
+      const y = (Math.random() - 0.5) * spreadY;
+      const z = nearZMin + Math.random() * (nearZMax - nearZMin);
+      nearPositions[i3] = x;
+      nearPositions[i3 + 1] = y;
+      nearPositions[i3 + 2] = z;
 
       // Use realistic stellar classification for color and brightness
       const starProps = this.getRealisticStarProperties();
 
       // Near layer stars are larger and more prominent
       const baseSize = 1.0 + Math.random() * 1.0;
-      nearSizes[i] = baseSize * starProps.brightness;
+      let size = baseSize * starProps.brightness;
 
       // Supergiants are the most visually striking
       if (starProps.isSupergiant) {
-        nearSizes[i] *= 2.5;
+        size *= 2.5;
         // Track for potential diffraction spikes
         brightStars.push({
           index: i,
-          x: nearPositions[i3],
-          y: nearPositions[i3 + 1],
-          z: nearPositions[i3 + 2],
-          brightness: nearSizes[i],
+          x,
+          y,
+          z,
+          brightness: size,
           color: starProps.color,
         });
       } else if (starProps.isRedGiant) {
-        nearSizes[i] *= 2.0;
+        size *= 2.0;
         brightStars.push({
           index: i,
-          x: nearPositions[i3],
-          y: nearPositions[i3 + 1],
-          z: nearPositions[i3 + 2],
-          brightness: nearSizes[i],
+          x,
+          y,
+          z,
+          brightness: size,
           color: starProps.color,
         });
       }
+      nearSizes[i] = size;
 
       nearColorArray[i3] = starProps.color.r;
       nearColorArray[i3 + 1] = starProps.color.g;
@@ -1042,6 +1211,7 @@ export class Starfield {
 
     for (let i = 0; i < nebulaCount; i++) {
       const palette = VOLUMETRIC_PALETTES[i % VOLUMETRIC_PALETTES.length];
+      if (!palette) continue;
       const nebula = this.createVolumetricNebulaMesh(palette, i);
 
       // Position in the far background
@@ -2393,6 +2563,7 @@ export class Starfield {
 
     for (let i = 0; i < maxSpikes; i++) {
       const star = this.brightStarsForSpikes[i];
+      if (!star) continue;
       const spikeSprite = this.createDiffractionSpikeSprite(star.color, star.brightness);
 
       spikeSprite.position.set(star.x, star.y, star.z);
@@ -2515,14 +2686,19 @@ export class Starfield {
 
     for (let i = 0; i < galaxyCount; i++) {
       // Position in far background
+      const z = -2500 - Math.random() * 1000; // Very far back
       positions[i * 3] = (Math.random() - 0.5) * 3000;
       positions[i * 3 + 1] = (Math.random() - 0.5) * 2000;
-      positions[i * 3 + 2] = -2500 - Math.random() * 1000; // Very far back
+      positions[i * 3 + 2] = z;
 
       // Distance determines color (redshift)
-      const distance = Math.abs(positions[i * 3 + 2]);
-      const colorIndex = Math.min(galaxyColors.length - 1, Math.floor((distance - 2500) / 200));
+      const distance = Math.abs(z);
+      const colorIndex = Math.max(
+        0,
+        Math.min(galaxyColors.length - 1, Math.floor((distance - 2500) / 200))
+      );
       const color = galaxyColors[colorIndex];
+      if (!color) continue;
 
       colors[i * 3] = color.r;
       colors[i * 3 + 1] = color.g;
@@ -2881,9 +3057,39 @@ export class Starfield {
     this.applyPixelRatio(); // also resizes the composer
     this.backdrop.setAspect(this.camera.aspect);
     this.galaxy.setAspect(this.camera.aspect);
+
+    if (this.paused) {
+      this.renderStaticFrame();
+    }
+  }
+
+  /**
+   * Render a single still frame without starting the continuous animation loop.
+   * Used when prefers-reduced-motion: reduce is active or on resize while paused.
+   */
+  private renderStaticFrame(): void {
+    const elapsedTime = this.clock.getElapsedSeconds();
+    this.journeyTime = elapsedTime;
+    this.layers.forEach((layer) => {
+      const uTime = layer.material.uniforms.uTime;
+      if (uTime) uTime.value = elapsedTime;
+    });
+    this.galaxy.update(elapsedTime, 0);
+    this.backdrop.update(
+      this.renderer,
+      elapsedTime,
+      this.camera.rotation.y,
+      this.camera.rotation.x
+    );
+    this.composer.render();
   }
 
   private animate(currentTime: number): void {
+    if (this.paused) {
+      this.animationId = null;
+      return;
+    }
+
     this.animationId = requestAnimationFrame(this.animate);
 
     // Throttle to target FPS
@@ -2891,17 +3097,22 @@ export class Starfield {
     if (deltaTime < this.frameInterval) return;
     this.lastTime = currentTime - (deltaTime % this.frameInterval);
 
-    // Skip rendering when tab is hidden
-    if (document.hidden) return;
+    // Skip rendering when tab is hidden and pause timeline so returning never jumps
+    if (document.hidden) {
+      this.clock.pause(currentTime);
+      return;
+    }
 
     // Record frame time for adaptive quality (adjusts tier if FPS drops)
     this.qualityManager.recordFrame(currentTime);
 
-    // Update time uniform for twinkling
-    const elapsedTime = (currentTime - this.startTime) * 0.001;
+    // Update monotonic animation clock (preserves timeline across pause/resume and tab switches)
+    const { elapsedSeconds: elapsedTime, frameDeltaSeconds: frameDelta } =
+      this.clock.tick(currentTime);
     this.journeyTime = elapsedTime; // Track journey time for encounter system
     this.layers.forEach((layer) => {
-      layer.material.uniforms.uTime.value = elapsedTime;
+      const uTime = layer.material.uniforms.uTime;
+      if (uTime) uTime.value = elapsedTime;
     });
 
     // Check for probabilistic celestial encounters based on journey phase
@@ -2912,8 +3123,10 @@ export class Starfield {
       this.celestialBodies.forEach((body) => {
         if (body.mesh.userData.volumetricMaterial) {
           const mat = body.mesh.userData.volumetricMaterial as THREE.ShaderMaterial;
-          mat.uniforms.uTime.value = elapsedTime;
-          mat.uniforms.uCameraPos.value.copy(this.camera.position);
+          const uTime = mat.uniforms.uTime;
+          if (uTime) uTime.value = elapsedTime;
+          const uCameraPos = mat.uniforms.uCameraPos;
+          if (uCameraPos) (uCameraPos.value as THREE.Vector3).copy(this.camera.position);
         }
       });
     }
@@ -2921,8 +3134,7 @@ export class Starfield {
     // Update parallax input
     const parallaxOffset = this.parallax.update();
 
-    // FULL SPEED ANIMATION - no reduced motion scaling
-    const motionScale = 1.0;
+    const motionScale = this.reducedMotion ? 0 : 1.0;
 
     // INVERSE POV STEERING: Mouse right = look left, mouse up = look down
     this.targetRotationY = -parallaxOffset.x * 0.3 * motionScale;
@@ -2933,8 +3145,6 @@ export class Starfield {
     this.camera.rotation.x += (this.targetRotationX - this.camera.rotation.x) * 0.05;
 
     // Hero galaxy timeline (morph, spin, surge decay)
-    const frameDelta = this.lastFrameSeconds > 0 ? elapsedTime - this.lastFrameSeconds : 0;
-    this.lastFrameSeconds = elapsedTime;
     const clampedDt = Math.min(Math.max(frameDelta, 0), 0.1);
 
     // Decay warp boost smoothly and give HIGH+ chromatic aberration a subtle lens flare
@@ -2950,10 +3160,10 @@ export class Starfield {
     // FORWARD MOTION: Move stars toward camera
     this.updateForwardMotion();
 
-    // Update shooting stars (timer-based, see encounters.ts)
-    this.updateShootingStars(currentTime);
+    // Update shooting stars (timer-based, driven by monotonic animation clock)
+    this.updateShootingStars(elapsedTime * 1000);
 
-    this.galaxy.update(elapsedTime, frameDelta);
+    this.galaxy.update(elapsedTime, clampedDt);
 
     // Deep-sky backdrop: drift, parallax and (when due) a noise re-render
     this.backdrop.update(
@@ -2977,23 +3187,27 @@ export class Starfield {
 
     // Update each star layer
     this.layers.forEach((layer) => {
-      const positions = layer.geometry.attributes.position.array as Float32Array;
+      const positionAttr = layer.geometry.attributes.position;
+      if (!positionAttr) return;
+      const positions = positionAttr.array as Float32Array;
       const count = positions.length / 3;
 
       const layerSpeed = FORWARD_SPEED * speedMultiplier * layer.parallaxFactor * 10;
 
       for (let i = 0; i < count; i++) {
         const i3 = i * 3;
-        positions[i3 + 2] += layerSpeed;
+        const nextZ = (positions[i3 + 2] ?? 0) + layerSpeed;
 
-        if (positions[i3 + 2] > STAR_RECYCLE_Z) {
+        if (nextZ > STAR_RECYCLE_Z) {
           positions[i3 + 2] = layer.zMin + Math.random() * (layer.zMax - layer.zMin);
           positions[i3] = (Math.random() - 0.5) * spreadX;
           positions[i3 + 1] = (Math.random() - 0.5) * spreadY;
+        } else {
+          positions[i3 + 2] = nextZ;
         }
       }
 
-      layer.geometry.attributes.position.needsUpdate = true;
+      positionAttr.needsUpdate = true;
     });
 
     // Update celestial bodies - remove when passed rather than recycling
@@ -3017,7 +3231,9 @@ export class Starfield {
     // Remove passed objects in reverse order to maintain indices
     for (let i = bodiesToRemove.length - 1; i >= 0; i--) {
       const index = bodiesToRemove[i];
+      if (index === undefined) continue;
       const body = this.celestialBodies[index];
+      if (!body) continue;
 
       // Decrement encounter counter based on type
       switch (body.type) {
@@ -3203,6 +3419,7 @@ export class Starfield {
    */
   private spawnVolumetricNebula(): void {
     const palette = VOLUMETRIC_PALETTES[Math.floor(Math.random() * VOLUMETRIC_PALETTES.length)];
+    if (!palette) return;
     const nebula = this.createVolumetricNebulaMesh(palette, Math.random() * 1000);
 
     nebula.position.set(
@@ -3243,7 +3460,7 @@ export class Starfield {
     ];
 
     const colorIndex = Math.floor(Math.random() * galaxyColors.length);
-    const color = galaxyColors[colorIndex];
+    const color = galaxyColors[colorIndex] ?? "#ffeedd";
 
     // Soft elliptical glow
     const gradient = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
@@ -3282,14 +3499,20 @@ export class Starfield {
   }
 
   public start(): void {
+    if (this.paused) {
+      this.renderStaticFrame();
+      return;
+    }
     if (this.animationId === null) {
-      this.lastTime = performance.now();
-      this.startTime = performance.now();
+      const now = performance.now();
+      this.lastTime = now;
+      this.clock.start(now);
       this.animationId = requestAnimationFrame(this.animate);
     }
   }
 
   public stop(): void {
+    this.clock.pause(performance.now());
     if (this.animationId !== null) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;
@@ -3302,6 +3525,8 @@ export class Starfield {
     document.removeEventListener("pointerdown", this.handleSurge);
     document.removeEventListener("pointermove", this.handlePointerMove);
     document.removeEventListener("astro:page-load", this.handleSurge);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    this.reducedMotionQuery?.removeEventListener?.("change", this.handleReducedMotionChange);
     this.parallax.destroy();
 
     // Dispose of star layers
@@ -3309,7 +3534,7 @@ export class Starfield {
       layer.group.children.forEach((child) => {
         if (child instanceof THREE.Points) {
           child.geometry.dispose();
-          (child.material as THREE.Material).dispose();
+          disposeMaterial(child.material as THREE.Material);
         }
       });
       this.scene.remove(layer.group);
@@ -3323,20 +3548,14 @@ export class Starfield {
 
     // Dispose of diffraction spike sprites
     this.diffractionSprites.forEach((sprite) => {
-      (sprite.material as THREE.SpriteMaterial).map?.dispose();
-      sprite.material.dispose();
+      disposeMaterial(sprite.material);
       this.scene.remove(sprite);
     });
     this.diffractionSprites = [];
 
     // Dispose of shooting stars
     this.shootingStars.forEach((starGroup) => {
-      starGroup.children.forEach((child) => {
-        if (child instanceof THREE.Sprite) {
-          (child.material as THREE.SpriteMaterial).map?.dispose();
-          child.material.dispose();
-        }
-      });
+      this.disposeObject(starGroup);
       this.scene.remove(starGroup);
     });
     this.shootingStars = [];
@@ -3350,25 +3569,10 @@ export class Starfield {
   }
 
   /**
-   * Recursively dispose of Three.js objects
+   * Recursively dispose of Three.js objects, including material textures
    */
   private disposeObject(obj: THREE.Object3D): void {
-    if (obj instanceof THREE.Group) {
-      obj.children.forEach((child) => this.disposeObject(child));
-    } else if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
-      if (Array.isArray(obj.material)) {
-        obj.material.forEach((m) => m.dispose());
-      } else {
-        obj.material.dispose();
-      }
-    } else if (obj instanceof THREE.Points) {
-      obj.geometry.dispose();
-      (obj.material as THREE.Material).dispose();
-    } else if (obj instanceof THREE.Sprite) {
-      (obj.material as THREE.SpriteMaterial).map?.dispose();
-      obj.material.dispose();
-    }
+    disposeThreeObject(obj);
   }
 
   /**

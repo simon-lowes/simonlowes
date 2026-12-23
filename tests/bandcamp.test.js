@@ -60,3 +60,62 @@ describe("Bandcamp relay URLs", () => {
     expect(bandcampProxyHealthUrl()).toBe("https://player.simonlowes.com/health");
   });
 });
+
+describe("fetchWithTimeout", () => {
+  it("attaches an AbortSignal and resolves before the timeout", async () => {
+    const { PROBE_TIMEOUT_MS, fetchWithTimeout } = await import("../src/data/bandcamp");
+    expect(PROBE_TIMEOUT_MS).toBeGreaterThanOrEqual(2000);
+    expect(PROBE_TIMEOUT_MS).toBeLessThanOrEqual(10000);
+
+    let capturedSignal;
+    const mockFetch = (_url, init) => {
+      capturedSignal = init?.signal;
+      return Promise.resolve(new Response("ok", { status: 200 }));
+    };
+
+    const res = await fetchWithTimeout(
+      "https://bandcamp.com/test",
+      { method: "HEAD" },
+      500,
+      mockFetch
+    );
+    expect(res.ok).toBe(true);
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal.aborted).toBe(false);
+  });
+
+  it("aborts stalled requests via AbortController fallback when AbortSignal.timeout is absent", async () => {
+    const { fetchWithTimeout } = await import("../src/data/bandcamp");
+    const originalTimeout = AbortSignal.timeout;
+    // Simulate older browsers without AbortSignal.timeout
+    Object.defineProperty(AbortSignal, "timeout", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const stalledFetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+
+      await expect(
+        fetchWithTimeout(
+          "https://s4.bcbits.com/img/bclogo.png",
+          { method: "HEAD" },
+          25,
+          stalledFetch
+        )
+      ).rejects.toThrow("Aborted");
+    } finally {
+      Object.defineProperty(AbortSignal, "timeout", {
+        value: originalTimeout,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+});

@@ -183,11 +183,29 @@
 <script>
   import { ParallaxController, requestOrientationPermission } from "../scripts/parallax";
 
-  // Only run on client
-  if (typeof window !== "undefined") {
+  function hasStorageFlag(key: string): boolean {
+    try {
+      return localStorage.getItem(key) === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  function setStorageFlag(key: string): void {
+    try {
+      localStorage.setItem(key, "true");
+    } catch {
+      // Storage unavailable (e.g. private browsing or restricted storage)
+    }
+  }
+
+  function initMotionPrompt(): void {
+    if (typeof window === "undefined") return;
+
     const prompt = document.getElementById("motion-prompt");
     const enableBtn = document.getElementById("motion-enable");
     const dismissBtn = document.getElementById("motion-dismiss");
+    if (!prompt || prompt.dataset.bound === "true") return;
 
     // Check if we need to show the prompt:
     // 1. Device requires permission prompt (iOS 13+)
@@ -195,56 +213,60 @@
     // 3. User hasn't already granted permission
     const needsPrompt =
       ParallaxController.needsPermissionPrompt() &&
-      !localStorage.getItem("motion-permission-dismissed") &&
-      !localStorage.getItem("motion-permission-granted");
+      !hasStorageFlag("motion-permission-dismissed") &&
+      !hasStorageFlag("motion-permission-granted");
 
-    if (needsPrompt && prompt) {
-      // Show prompt with a slight delay for smoother appearance
-      setTimeout(() => {
-        prompt.classList.add("visible");
-      }, 1500);
+    if (!needsPrompt) return;
 
-      // Auto-hide after 15 seconds
-      const autoHideTimeout = setTimeout(() => {
-        hidePrompt();
-      }, 15000);
+    prompt.dataset.bound = "true";
 
-      function hidePrompt() {
-        if (prompt) {
-          prompt.classList.add("hiding");
-          setTimeout(() => {
-            prompt.classList.remove("visible", "hiding");
-          }, 300);
-        }
-        clearTimeout(autoHideTimeout);
+    // Show prompt with a slight delay for smoother appearance
+    const showTimeout = setTimeout(() => {
+      prompt.classList.add("visible");
+    }, 1500);
+
+    // Auto-hide after 15 seconds
+    const autoHideTimeout = setTimeout(() => {
+      hidePrompt();
+    }, 15000);
+
+    function hidePrompt(): void {
+      if (prompt) {
+        prompt.classList.add("hiding");
+        setTimeout(() => {
+          prompt.classList.remove("visible", "hiding");
+        }, 300);
       }
-
-      // Enable button - request permission from user gesture
-      enableBtn?.addEventListener("click", async () => {
-        const granted = await requestOrientationPermission();
-
-        if (granted) {
-          // Remember that permission was granted
-          localStorage.setItem("motion-permission-granted", "true");
-          // Reload to reinitialize with orientation enabled
-          window.location.reload();
-        } else {
-          // Permission denied - show feedback then hide
-          if (prompt) {
-            const title = prompt.querySelector(".motion-title");
-            if (title) {
-              title.textContent = "Permission denied";
-            }
-            setTimeout(hidePrompt, 1500);
-          }
-        }
-      });
-
-      // Dismiss button
-      dismissBtn?.addEventListener("click", () => {
-        localStorage.setItem("motion-permission-dismissed", "true");
-        hidePrompt();
-      });
+      clearTimeout(showTimeout);
+      clearTimeout(autoHideTimeout);
     }
+
+    // Enable button - request permission from user gesture
+    enableBtn?.addEventListener("click", async () => {
+      const granted = await requestOrientationPermission();
+
+      if (granted) {
+        // Remember that permission was granted
+        setStorageFlag("motion-permission-granted");
+        // Reload to reinitialize with orientation enabled
+        window.location.reload();
+      } else {
+        // Permission denied - show feedback then hide
+        const title = prompt.querySelector(".motion-title");
+        if (title) {
+          title.textContent = "Permission denied";
+        }
+        setTimeout(hidePrompt, 1500);
+      }
+    });
+
+    // Dismiss button
+    dismissBtn?.addEventListener("click", () => {
+      setStorageFlag("motion-permission-dismissed");
+      hidePrompt();
+    });
   }
+
+  initMotionPrompt();
+  document.addEventListener("astro:page-load", initMotionPrompt);
 </script>
