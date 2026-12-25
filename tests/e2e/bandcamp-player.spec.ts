@@ -395,13 +395,7 @@ test.describe("Picking a song on the homepage", () => {
     await open(page);
     await expect(bar(page)).toHaveClass(/is-loaded/);
     await page.evaluate(() => {
-      for (const slug of [
-        "slowburner",
-        "never-there",
-        "false-light",
-        "slowburner",
-        "stolen-moment",
-      ])
+      for (const slug of ["slowburner", "false-light", "slowburner", "stolen-moment"])
         document.querySelector<HTMLElement>(`[data-song-pick="${slug}"]`)?.click();
     });
     await expect(bar(page)).toHaveClass(/is-loaded/);
@@ -445,45 +439,37 @@ test.describe("Picking a song on the homepage", () => {
     await page.waitForTimeout(400);
     expect(loads).toBe(before);
     await expect(bar(page)).toHaveClass(/is-loaded/);
-
-    await pick(page, "Never There").click();
-    await expect(bar(page)).toHaveClass(/is-playing/, { timeout: 10000 });
-    const audio = bar(page).locator("audio");
-    await expect
-      .poll(() => audio.evaluate((a) => (a as HTMLAudioElement).currentTime), { timeout: 10000 })
-      .toBeGreaterThan(0.3);
-    await pick(page, "Never There").click();
-    expect(await audio.evaluate((a) => (a as HTMLAudioElement).currentTime)).toBeGreaterThan(0.3);
-    expect(await audio.evaluate((a) => (a as HTMLAudioElement).paused)).toBe(false);
   });
 
-  test("Never There plays from the site, and a Bandcamp pick silences it", async ({ page }) => {
+  test("lists exactly the four Bandcamp releases", async ({ page }) => {
+    await workingBandcamp(page);
+    await open(page);
+    await expect(page.locator(".releases-strip button")).toHaveText([
+      /Slow Motion/,
+      /Slowburner/,
+      /False Light/,
+      /Stolen Moment/,
+    ]);
+  });
+
+  test("the bar hugs Bandcamp's player instead of stretching past it", async ({ page }) => {
     await workingBandcamp(page);
     await open(page);
     await expect(bar(page)).toHaveClass(/is-loaded/);
-
-    await pick(page, "Never There").click();
-    await expect(bar(page)).toHaveClass(/is-playing/, { timeout: 10000 });
-    await expect(bar(page)).toHaveClass(/is-native/);
-    await expect(bar(page)).toHaveAttribute(
-      "aria-label",
-      "Site player: Never There by Simon Lowes"
-    );
-    await expect(bar(page).locator('[data-native="title"]')).toHaveText("Never There");
-    await expect(bar(page).locator("audio")).toHaveAttribute("src", "/audio/never-there.mp3");
-    // The embed is gone, not just hidden, so its audio cannot carry on
-    await expect(embed(page)).toBeHidden();
-    expect(await embed(page).getAttribute("src")).toBeNull();
-    await expectSelected(page, "Never There");
-
-    // Keep hold of the element: "paused" must be true of the one that played
-    await pick(page, "Slowburner").click();
-    await expect(bar(page)).toHaveClass(/is-loaded/);
-    await expect(bar(page)).not.toHaveClass(/is-native|is-playing/);
-    expect(await bar(page).evaluate((el) => el.querySelector("audio")?.paused)).toBe(true);
-    await expect(embed(page)).toHaveAttribute("src", /album=3460261596/);
-    await expect(embed(page)).toBeVisible();
-    await expectSelected(page, "Slowburner");
+    for (const width of [1920, 1440, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(bar(page)).toHaveClass(/is-loaded/);
+      await expect(embed(page)).toBeVisible();
+      const outer = (await bar(page).boundingBox())!;
+      const inner = (await embed(page).boundingBox())!;
+      // Only the bar's own padding and border on each side, evenly
+      const left = inner.x - outer.x;
+      const right = outer.x + outer.width - (inner.x + inner.width);
+      expect(left, `left at ${width}px`).toBeLessThanOrEqual(12);
+      expect(Math.abs(left - right), `centred at ${width}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(outer.x + outer.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(outer.x).toBeGreaterThanOrEqual(0);
+    }
   });
 
   test("with Bandcamp and the relay blocked, a pick shows that song's own link", async ({
@@ -493,10 +479,10 @@ test.describe("Picking a song on the homepage", () => {
     await page.route("https://*.bcbits.com/**", (route) => route.abort("blockedbyclient"));
     await page.route("https://player.simonlowes.com/**", (route) => route.abort("blockedbyclient"));
     await open(page);
-    // Nobody asked for a particular song yet: the site player stands in, and
-    // the list says what it really holds
+    // Nobody asked for a particular song yet: the site player stands in with
+    // its own track, which is not on the list, so nothing there is marked
     await expect(bar(page)).toHaveClass(/is-native/);
-    await expectSelected(page, "Never There");
+    await expect(page.locator(".releases-strip [aria-current]")).toHaveCount(0);
     await bar(page).locator('[data-native="play"]').click();
     await expect(bar(page)).toHaveClass(/is-playing/, { timeout: 10000 });
 
@@ -510,9 +496,6 @@ test.describe("Picking a song on the homepage", () => {
       await expect(bar(page)).not.toHaveClass(/is-native|is-playing|is-loaded/);
       await expectSelected(page, title);
     }
-    // The self-hosted song still plays
-    await pick(page, "Never There").click();
-    await expect(bar(page)).toHaveClass(/is-playing/, { timeout: 10000 });
   });
 
   test("goes straight to the relay once it has proved to be the one that works", async ({

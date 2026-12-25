@@ -918,7 +918,8 @@ const posts = (await getCollection("blog"))
 
       function showCurrentSong(): void {
         const slug = currentSongSlug();
-        if (!slug) return;
+        // Undefined: no bar on this page. Empty: it holds none of these songs.
+        if (slug === undefined) return;
         for (const pick of picks()) {
           if (pick.dataset.songPick === slug) pick.setAttribute("aria-current", "true");
           else pick.removeAttribute("aria-current");

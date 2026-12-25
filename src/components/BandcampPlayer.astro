@@ -24,9 +24,8 @@
  * listed the facade stays, linking to Bandcamp.
  *
  * A song the visitor picked is never swapped for a different one: if Bandcamp
- * cannot play it, the facade stays and links to that song. A self-hosted song
- * goes straight to the native player and starts, since the pick is a user
- * gesture; Bandcamp's embed takes no commands, so those load ready to play.
+ * cannot play it, the facade stays and links to that song. Bandcamp's embed
+ * takes no commands, so a picked song loads ready to play.
  */
 import {
   BANDCAMP,
@@ -159,10 +158,8 @@ const nativeLabel = `Site player: ${artistName}`;
             rel="noopener noreferrer"
             data-native="buy"
           >
-            <span class="bc-player__cta-long" data-native="buy-prefix">
-              Buy on
-            </span>{" "}
-            Bandcamp <span aria-hidden="true">&nearr;</span>
+            <span class="bc-player__cta-long">Buy on</span> Bandcamp{" "}
+            <span aria-hidden="true">&nearr;</span>
             <span class="sr-only"> (opens in new tab)</span>
           </a>
         </div>
@@ -590,6 +587,9 @@ const nativeLabel = `Site player: ${artistName}`;
     .bc-player {
       --bc-h: 120px;
 
+      /* Bandcamp's large player stops at 700px, so the bar hugs it: the player
+         plus this bar's own padding and border, not the page's content width */
+      max-width: calc(700px + 2 * 0.625rem + 2px);
       padding: 0.625rem;
     }
 
@@ -616,7 +616,7 @@ const nativeLabel = `Site player: ${artistName}`;
       display: block;
     }
 
-    /* Bandcamp's large player stops at 700px; keep it centred in a wider bar */
+    /* A facade or a narrow window can leave the bar another width */
     .bc-player__embed {
       max-width: 700px;
       margin: 0 auto;
@@ -669,17 +669,15 @@ const nativeLabel = `Site player: ${artistName}`;
 
 <script>
   import {
-    BANDCAMP,
     DEFAULT_SONG,
     PROBE_TIMEOUT_MS,
-    SONGS,
     bandcampEmbedUrl,
     bandcampProxyEmbedUrl,
     fetchWithTimeout,
     findSong,
     playerLabel,
   } from "../data/bandcamp";
-  import type { BandcampSong, SiteSong, Song } from "../data/bandcamp";
+  import type { Song } from "../data/bandcamp";
   import { formatTime } from "../data/tracks";
   import type { SiteTrack } from "../data/tracks";
   import { PLAYER_ID, SONG_REQUEST, publishSong } from "../lib/song-picker";
@@ -720,8 +718,6 @@ const nativeLabel = `Site player: ${artistName}`;
   interface NativePlayer {
     /** Reveal the native player (loads the first track if none is loaded). */
     show: () => void;
-    /** Reveal it with this track and start it; a track already loaded carries on. */
-    playTrack: (_track: SiteTrack) => void;
     /** Silence it, let go of the audio and the OS media controls, and hide it. */
     hide: () => void;
     /** Whether nothing is playing. */
@@ -736,7 +732,7 @@ const nativeLabel = `Site player: ${artistName}`;
   function initNativePlayer(
     root: HTMLElement,
     native: HTMLElement,
-    onTrack: (_track: SiteTrack, _skipped: boolean) => void
+    onTrack: (_track: SiteTrack) => void
   ): NativePlayer | null {
     let tracks: SiteTrack[] = [];
     try {
@@ -763,7 +759,6 @@ const nativeLabel = `Site player: ${artistName}`;
     let index = 0;
     let seeking = false;
     let loaded = false;
-    let errorText = "";
     if (tracks.length > 1) root.classList.add("has-many-tracks");
 
     const setError = (message: string | null): void => {
@@ -810,7 +805,7 @@ const nativeLabel = `Site player: ${artistName}`;
       }
     };
 
-    const loadTrack = (i: number, autoplay: boolean, skipped = false): void => {
+    const loadTrack = (i: number, autoplay: boolean): void => {
       index = (i + tracks.length) % tracks.length;
       const track = tracks[index];
       if (!track) return;
@@ -821,7 +816,7 @@ const nativeLabel = `Site player: ${artistName}`;
       if (count) count.textContent = tracks.length > 1 ? `· ${index + 1}/${tracks.length}` : "";
       setSeek(0, track.duration ?? NaN);
       setMediaSession(track);
-      onTrack(track, skipped);
+      onTrack(track);
       if (autoplay) void audio.play().catch(() => undefined);
     };
 
@@ -831,8 +826,8 @@ const nativeLabel = `Site player: ${artistName}`;
     };
 
     play.addEventListener("click", toggle);
-    prev?.addEventListener("click", () => loadTrack(index - 1, !audio.paused, true));
-    next?.addEventListener("click", () => loadTrack(index + 1, !audio.paused, true));
+    prev?.addEventListener("click", () => loadTrack(index - 1, !audio.paused));
+    next?.addEventListener("click", () => loadTrack(index + 1, !audio.paused));
     audio.addEventListener("play", () => {
       setError(null);
       root.classList.add("is-playing");
@@ -843,10 +838,10 @@ const nativeLabel = `Site player: ${artistName}`;
       play.setAttribute("aria-label", "Play");
     });
     audio.addEventListener("error", () => {
-      setError(errorText);
+      setError("Audio unavailable — listen on Bandcamp");
     });
     audio.addEventListener("ended", () => {
-      if (tracks.length > 1) loadTrack(index + 1, true, true);
+      if (tracks.length > 1) loadTrack(index + 1, true);
       else setSeek(0, audio.duration);
     });
     audio.addEventListener("loadedmetadata", () => setSeek(audio.currentTime, audio.duration));
@@ -873,8 +868,8 @@ const nativeLabel = `Site player: ${artistName}`;
         ["pause", () => audio.pause()],
       ];
       if (tracks.length > 1) {
-        actions.push(["previoustrack", () => loadTrack(index - 1, true, true)]);
-        actions.push(["nexttrack", () => loadTrack(index + 1, true, true)]);
+        actions.push(["previoustrack", () => loadTrack(index - 1, true)]);
+        actions.push(["nexttrack", () => loadTrack(index + 1, true)]);
       }
       for (const [action, handler] of actions) {
         try {
@@ -905,7 +900,6 @@ const nativeLabel = `Site player: ${artistName}`;
 
     return {
       show: () => {
-        errorText = "Audio unavailable — listen on Bandcamp";
         if (!loaded) {
           // Nothing is fetched and no OS media controls are claimed until the
           // native player is really needed
@@ -913,19 +907,6 @@ const nativeLabel = `Site player: ${artistName}`;
           registerMediaSessionActions();
         }
         reveal();
-      },
-      playTrack: (track) => {
-        errorText = "Audio unavailable";
-        const ready =
-          loaded && tracks[index]?.src === track.src && !root.classList.contains("is-error");
-        if (!ready) {
-          let i = tracks.findIndex((t) => t.src === track.src);
-          if (i < 0) i = tracks.push(track) - 1;
-          loadTrack(i, false);
-          registerMediaSessionActions();
-        }
-        reveal();
-        if (audio.paused) void audio.play().catch(() => undefined);
       },
       hide: () => {
         audio.pause();
@@ -980,7 +961,6 @@ const nativeLabel = `Site player: ${artistName}`;
     const facade = root.querySelector<HTMLAnchorElement>(".bc-player__facade");
     const facadeTitle = facade?.querySelector<HTMLElement>(".bc-player__title");
     const buy = root.querySelector<HTMLAnchorElement>('[data-native="buy"]');
-    const buyPrefix = root.querySelector<HTMLElement>('[data-native="buy-prefix"]');
     const announcer = root.querySelector<HTMLElement>("[data-player-announce]");
 
     const announce = (title: string): void => {
@@ -991,11 +971,8 @@ const nativeLabel = `Site player: ${artistName}`;
     let native: NativePlayer | null = null;
     try {
       native = nativeEl
-        ? initNativePlayer(root, nativeEl, (track, skipped) => {
-            const match = SONGS.find((s) => s.source === "site" && s.track.src === track.src);
-            if (match) publishSong(root, match.slug);
-            if (skipped) announce(track.title);
-          })
+        ? // A stand-in track is none of the songs on the list
+          initNativePlayer(root, nativeEl, () => publishSong(root, ""))
         : null;
     } catch {
       // A fallback-only failure must never take the Bandcamp path down
@@ -1029,22 +1006,17 @@ const nativeLabel = `Site player: ${artistName}`;
       const standIn = root.classList.contains("is-native") && !picked;
       root.setAttribute(
         "aria-label",
-        standIn
-          ? (root.dataset.nativeLabel ?? "Site player")
-          : playerLabel(findSong(root.dataset.song) ?? song)
+        standIn ? (root.dataset.nativeLabel ?? "Site player") : playerLabel(song)
       );
     };
 
     /** Point the facade, the embed and the buy link at the current song. */
     const describeSong = (): void => {
-      const onBandcamp = song.source === "bandcamp";
-      const href = song.source === "bandcamp" ? song.release.url : BANDCAMP.artistUrl;
-      if (facade) facade.href = href;
+      const { release } = song;
+      if (facade) facade.href = release.url;
       if (facadeTitle) facadeTitle.textContent = song.title;
-      if (buy) buy.href = href;
-      if (buyPrefix) buyPrefix.textContent = onBandcamp ? "Buy on" : "More on";
-      if (frame && song.source === "bandcamp") {
-        const { release } = song;
+      if (buy) buy.href = release.url;
+      if (frame) {
         frame.title = playerLabel(song);
         frame.dataset.srcLarge = bandcampEmbedUrl(release, "large");
         frame.dataset.srcSmall = bandcampEmbedUrl(release, "small");
@@ -1210,7 +1182,6 @@ const nativeLabel = `Site player: ${artistName}`;
         teardown();
         return;
       }
-      if (song.source !== "bandcamp") return;
       if (!frame || !song.release.id) {
         // No ID configured: nothing is requested from bandcamp.com
         showFallback();
@@ -1257,7 +1228,7 @@ const nativeLabel = `Site player: ${artistName}`;
       if (changed) announce(next.title);
     };
 
-    const pickBandcamp = (next: BandcampSong): void => {
+    const pickSong = (next: Song): void => {
       const held = song === next && !failed && !root.classList.contains("is-native");
       picked = true;
       // Already here or on its way: leave it, and whatever is playing, alone
@@ -1270,17 +1241,10 @@ const nativeLabel = `Site player: ${artistName}`;
       setLabel();
     };
 
-    const pickSite = (next: SiteSong): void => {
-      if (song !== next) switchTo(next);
-      native?.playTrack(next.track);
-      setLabel();
-    };
-
     const onRequest = (event: CustomEvent<SongEventDetail>): void => {
       if (!root.isConnected) return;
       const next = findSong(event.detail.slug);
-      if (next?.source === "bandcamp") pickBandcamp(next);
-      else if (next) pickSite(next);
+      if (next) pickSong(next);
     };
 
     window.addEventListener("message", onMessage);
