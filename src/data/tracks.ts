@@ -18,10 +18,14 @@ export interface SiteTrack {
   duration?: number;
 }
 
-export const SITE_TRACKS: SiteTrack[] = [
-  // The track the site streamed before the Bandcamp embed (restored from git history)
-  { title: "Never There", src: "/audio/never-there.mp3" },
-];
+/**
+ * The track the site streamed before the Bandcamp embed (restored from git
+ * history). It is not on Bandcamp, so src/data/bandcamp.ts also lists it as a
+ * song visitors can pick on the homepage.
+ */
+export const NEVER_THERE: SiteTrack = { title: "Never There", src: "/audio/never-there.mp3" };
+
+export const SITE_TRACKS: SiteTrack[] = [NEVER_THERE];
 
 export function hasSiteTracks(tracks: SiteTrack[] = SITE_TRACKS): boolean {
   return tracks.length > 0;

@@ -80,6 +80,7 @@
   --color-bg-secondary: rgb(var(--color-bg-rgb) / 70%);
   --color-bg-nebula: #1a0a2e;
   --color-surface-rgb: 15 15 15; /* glass panels: a neutral grey, tinted per use */
+  --color-highlight-rgb: 255 255 255; /* white, for text and hairlines over the open sky */
   --color-text-rgb: 224 224 224;
   --color-text-primary: #e0e0e0;
   --color-text-secondary: rgb(var(--color-text-rgb) / 86%);

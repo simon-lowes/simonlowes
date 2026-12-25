@@ -1,7 +1,7 @@
 /**
  * simonlowes.com Bandcamp player proxy (Cloudflare Worker).
  *
- * Serves Bandcamp's embedded player for one artist's release from a
+ * Serves Bandcamp's embedded player for one artist's releases from a
  * first-party host (player.simonlowes.com) so that browsers or networks that
  * block Bandcamp's CDN (s4/f4/t4.bcbits.com) still get the real player. The
  * Worker fetches each upstream resource, rewrites the handful of absolute
@@ -48,8 +48,16 @@ export const USER_AGENT = "SimonLowesPlayerProxy/1.0 (+https://simonlowes.com)";
 export const DEFAULT_HEALTH_PATH =
   "/EmbeddedPlayer/album=2665327263/size=small/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/";
 
-/** Default Bandcamp release IDs served by this proxy (overridable via ALLOWED_RELEASES). */
-export const DEFAULT_ALLOWED_RELEASES = ["album=2665327263"];
+/**
+ * Default Bandcamp release IDs served by this proxy (overridable via
+ * ALLOWED_RELEASES): every Bandcamp song in the site's src/data/bandcamp.ts.
+ */
+export const DEFAULT_ALLOWED_RELEASES = [
+  "album=2665327263", // Slow Motion
+  "album=3460261596", // Slowburner
+  "track=2447536455", // False Light
+  "track=4001203602", // Stolen Moment
+];
 
 /** Maximum accepted POST body size (64 KiB) to prevent memory exhaustion. */
 export const MAX_POST_BODY_BYTES = 64 * 1024;

@@ -1,5 +1,11 @@
 /**
- * The Bandcamp release the site player streams (src/components/BandcampPlayer.astro).
+ * The songs the site player can hold (src/components/BandcampPlayer.astro).
+ *
+ * `BANDCAMP.release` is the one it opens with; `SONGS` is every release a
+ * visitor can pick on the homepage, and drives both that list and the player.
+ * A release added here must also be allowed on the relay: ALLOWED_RELEASES in
+ * workers/bandcamp-proxy/wrangler.toml and DEFAULT_ALLOWED_RELEASES in its
+ * src/index.js (tests/bandcamp.test.js checks that they agree).
  *
  * `id` is the numeric Bandcamp ID the embedded player needs. To find it, open
  * the release on Bandcamp while logged in, click "Share / Embed", pick any
@@ -11,6 +17,9 @@
  * While `id` is empty the player still renders: the glass bar shows the
  * release title and links to Bandcamp, and nothing is loaded from bandcamp.com.
  */
+import { NEVER_THERE } from "./tracks";
+import type { SiteTrack } from "./tracks";
+
 export type BandcampKind = "album" | "track";
 
 export interface BandcampRelease {
@@ -30,6 +39,69 @@ export const BANDCAMP = {
     id: "2665327263",
   } as BandcampRelease,
 } as const;
+
+/** A song streamed by Bandcamp's embedded player. */
+export interface BandcampSong {
+  /** Stable key shared by the homepage list and the player. */
+  slug: string;
+  title: string;
+  source: "bandcamp";
+  release: BandcampRelease;
+}
+
+/** A song that is not on Bandcamp, played from this site by the native player. */
+export interface SiteSong {
+  slug: string;
+  title: string;
+  source: "site";
+  track: SiteTrack;
+}
+
+export type Song = BandcampSong | SiteSong;
+
+const onBandcamp = (release: BandcampRelease): BandcampSong => ({
+  slug: release.url.slice(release.url.lastIndexOf("/") + 1),
+  title: release.title,
+  source: "bandcamp",
+  release,
+});
+
+/** What the player holds until the visitor picks something else. */
+export const DEFAULT_SONG: BandcampSong = onBandcamp(BANDCAMP.release);
+
+/** Every pickable song, in the order the homepage lists them. */
+export const SONGS: readonly Song[] = [
+  DEFAULT_SONG,
+  onBandcamp({
+    title: "Slowburner",
+    url: "https://simonlowes.bandcamp.com/album/slowburner",
+    kind: "album",
+    id: "3460261596",
+  }),
+  onBandcamp({
+    title: "False Light",
+    url: "https://simonlowes.bandcamp.com/track/false-light",
+    kind: "track",
+    id: "2447536455",
+  }),
+  onBandcamp({
+    title: "Stolen Moment",
+    url: "https://simonlowes.bandcamp.com/track/stolen-moment",
+    kind: "track",
+    id: "4001203602",
+  }),
+  { slug: "never-there", title: NEVER_THERE.title, source: "site", track: NEVER_THERE },
+];
+
+export function findSong(slug: string | undefined): Song | undefined {
+  return SONGS.find((song) => song.slug === slug);
+}
+
+/** Accessible name of the player bar (and of the embed) while it holds a song. */
+export function playerLabel(song: Song): string {
+  const player = song.source === "bandcamp" ? "Bandcamp player" : "Site player";
+  return `${player}: ${song.title} by ${BANDCAMP.artistName}`;
+}
 
 /** Bandcamp's two full-width embed sizes and their fixed heights in px. */
 export const BANDCAMP_PLAYER_HEIGHTS = {
