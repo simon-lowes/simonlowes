@@ -126,6 +126,23 @@ describe("allowlists and URL validation", () => {
     ).toBe(true);
   });
 
+  it("allows each of the artist's Bandcamp releases, as the kind it is", () => {
+    const releases = [
+      "album=2665327263",
+      "album=3460261596",
+      "track=2447536455",
+      "track=4001203602",
+    ];
+    expect(DEFAULT_ALLOWED_RELEASES).toEqual(releases);
+    for (const release of releases) {
+      expect(isAllowedPlayerPath(`/EmbeddedPlayer/${release}/size=small/`)).toBe(true);
+      const swapped = release.startsWith("album")
+        ? release.replace("album", "track")
+        : release.replace("track", "album");
+      expect(isAllowedPlayerPath(`/EmbeddedPlayer/${swapped}/size=small/`)).toBe(false);
+    }
+  });
+
   it("validates upstream URLs against scheme, host, port, and userinfo", () => {
     for (const check of [isAllowedUpstreamUrl, isAllowedTargetUrl]) {
       expect(check(new URL("https://bandcamp.com/EmbeddedPlayer/album=2665327263/"))).toBe(true);
@@ -278,6 +295,31 @@ describe("handle", () => {
 
     res = await handle(new Request(`${ORIGIN}${ALLOWED_PLAYER_PATH}`), devEnv, upstream);
     expect(res.headers.get("content-security-policy")).toContain("http://localhost:*");
+  });
+
+  it("serves every allowlisted release, and the streams its player asks for", async () => {
+    const upstream = fakeUpstream([
+      {
+        match: "https://bandcamp.com/EmbeddedPlayer/",
+        response: () => new Response(PLAYER_HTML, { headers: { "content-type": "text/html" } }),
+      },
+      {
+        match: "https://t4.bcbits.com/stream/",
+        response: () => new Response("audio", { headers: { "content-type": "audio/mpeg" } }),
+      },
+    ]);
+    for (const release of DEFAULT_ALLOWED_RELEASES) {
+      const path = `/EmbeddedPlayer/${release}/size=large/transparent=true/`;
+      const res = await handle(new Request(`${ORIGIN}${path}`), env, upstream);
+      expect(res.status).toBe(200);
+      expect(upstream.calls.at(-1).url).toBe(`https://bandcamp.com${path}`);
+      // Streams carry a file hash and token, not the release, so no list applies
+      const stream = /https:\/\/player\.simonlowes\.com(\/stream\/[^&]+)/.exec(
+        await res.text()
+      )?.[1];
+      expect(stream).toBeTruthy();
+      expect((await handle(new Request(`${ORIGIN}${stream}`), env, upstream)).status).toBe(200);
+    }
   });
 
   it("rejects unallowlisted releases and arbitrary /api/* routes with 403", async () => {

@@ -1,7 +1,7 @@
 # Bandcamp player proxy
 
 A Cloudflare Worker at `player.simonlowes.com` that relays Bandcamp's embedded
-player for the site's release so browsers and networks that block Bandcamp's
+player for the site's releases so browsers and networks that block Bandcamp's
 CDN (`*.bcbits.com`) still get the real player. See the header comment in
 `src/index.js` for the routes and the rewrite.
 
@@ -114,7 +114,8 @@ zone is on a different account, add `account_id` to `wrangler.toml`.
   day at Cloudflare's edge). Audio is streamed through with `Range` requests
   and never stored.
 - `/EmbeddedPlayer/*` only serves releases listed in `ALLOWED_RELEASES`
-  (comma-separated `album=<id>` / `track=<id>` entries in `wrangler.toml`),
+  (comma-separated `album=<id>` / `track=<id>` entries in `wrangler.toml`, one
+  for each Bandcamp song in the site's `src/data/bandcamp.ts`),
   `POST` is restricted to `/stat_record` with a 64 KiB body cap, and `/api/*`
   only permits `GET /api/stream/1/refresh` for `t4.bcbits.com/stream/*` URLs.
 - Localhost CORS and `frame-ancestors` entries are disabled by default; set

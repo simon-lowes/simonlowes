@@ -4,20 +4,12 @@ import { ClientRouter } from "astro:transitions";
 import SpaceBackground from "../components/SpaceBackground.astro";
 import BandcampPlayer from "../components/BandcampPlayer.astro";
 import SocialLinks from "../components/SocialLinks.astro";
-import { BANDCAMP } from "../data/bandcamp";
+import { DEFAULT_SONG, SONGS } from "../data/bandcamp";
 
 const posts = (await getCollection("blog"))
   .filter((p) => !p.data.draft)
   .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
   .slice(0, 5);
-
-const releases = [
-  { title: "Slow Motion", kind: "Album", url: BANDCAMP.release.url },
-  { title: "Slowburner", kind: "Album", url: BANDCAMP.artistUrl },
-  { title: "False Light", kind: "Single", url: BANDCAMP.artistUrl },
-  { title: "Stolen Moment", kind: "Single", url: BANDCAMP.artistUrl },
-  { title: "Never There", kind: "Single", url: BANDCAMP.artistUrl },
-];
 ---
 
 <!doctype html>
@@ -221,17 +213,22 @@ const releases = [
         align-items: center;
       }
 
-      .releases-strip__link {
+      /* Each release is a button that loads it into the player bar */
+      .releases-strip__pick {
         display: inline-flex;
         align-items: baseline;
         gap: 0.35rem;
+        min-height: 1.5rem;
         padding: 0.22rem 0;
-        color: rgb(255 255 255 / 84%);
+        color: rgb(var(--color-highlight-rgb) / 84%);
+        font: inherit;
         font-size: 0.875rem;
         font-weight: 450;
-        text-decoration: none;
-        border-bottom: 1px solid rgb(255 255 255 / 16%);
-        text-shadow: 0 2px 12px rgb(0 0 0 / 90%);
+        background: none;
+        border: 0;
+        border-bottom: 1px solid rgb(var(--color-highlight-rgb) / 16%);
+        cursor: pointer;
+        text-shadow: 0 2px 12px rgb(var(--color-bg-rgb) / 90%);
         transition:
           color 0.22s ease,
           border-color 0.22s ease,
@@ -245,16 +242,39 @@ const releases = [
         font-variant-numeric: tabular-nums;
       }
 
-      .releases-strip__link:hover {
-        color: #fff;
+      .releases-strip__pick:hover {
+        color: rgb(var(--color-highlight-rgb));
         border-bottom-color: var(--color-accent);
         transform: translateY(-1px);
       }
 
-      .releases-strip__link:focus-visible {
-        outline: 2px solid #fff;
+      .releases-strip__pick:focus-visible {
+        outline: 2px solid rgb(var(--color-highlight-rgb));
         outline-offset: 3px;
         border-radius: 3px;
+      }
+
+      /* The one in the player: its number becomes a play mark of the same
+         width and the underline doubles, so it never relies on colour alone
+         and nothing in the row moves */
+      .releases-strip__mark {
+        display: none;
+        width: 2ch;
+        height: 0.62rem;
+      }
+
+      .releases-strip__pick[aria-current="true"] {
+        padding-bottom: calc(0.22rem - 1px);
+        color: rgb(var(--color-highlight-rgb));
+        border-bottom: 2px solid var(--color-accent);
+      }
+
+      .releases-strip__pick[aria-current="true"] .releases-strip__mark {
+        display: block;
+      }
+
+      .releases-strip__pick[aria-current="true"] .releases-strip__digits {
+        display: none;
       }
 
       /* Live Sky Instrument Strip (Unpredictable Formation Shift + WCAG Pause) */
@@ -672,14 +692,14 @@ const releases = [
       @media (prefers-reduced-motion: reduce) {
         .blog-panel__item,
         .blog-panel__more a,
-        .releases-strip__link,
+        .releases-strip__pick,
         .sky-console__btn {
           transition: none;
         }
 
         .blog-panel__item:hover,
         .blog-panel__more a:hover,
-        .releases-strip__link:hover,
+        .releases-strip__pick:hover,
         .sky-console__btn:active {
           transform: none;
         }
@@ -706,21 +726,24 @@ const releases = [
           <p class="artist-stage__tagline">
             Melodic, guitar-driven songs written in the space after midnight.
           </p>
-          <ul class="releases-strip" aria-label="Selected releases">
-            {releases.map((rel, idx) => (
+          <ul class="releases-strip" aria-label="Releases to load in the player">
+            {SONGS.map((song, idx) => (
               <li class="releases-strip__item">
-                <a
+                <button
+                  type="button"
                   id={`release-${idx + 1}`}
-                  class="releases-strip__link"
-                  href={rel.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  class="releases-strip__pick"
+                  data-song-pick={song.slug}
+                  aria-current={song.slug === DEFAULT_SONG.slug ? "true" : undefined}
                 >
                   <span class="releases-strip__num" aria-hidden="true">
-                    {String(idx + 1).padStart(2, "0")}
+                    <span class="releases-strip__digits">{String(idx + 1).padStart(2, "0")}</span>
+                    <svg class="releases-strip__mark" viewBox="0 0 10 10">
+                      <path d="M1 0v10l8.5-5z" fill="currentColor" />
+                    </svg>
                   </span>
-                  <span>{rel.title}</span>
-                </a>
+                  <span>{song.title}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -885,6 +908,34 @@ const releases = [
       initCookieNotice();
       document.addEventListener("astro:before-swap", teardownCookieKeydown);
       document.addEventListener("astro:page-load", initCookieNotice);
+    </script>
+    <script>
+      // Release list: ask the player bar for a song, and show which one it holds
+      import { SONG_CHANGE, currentSongSlug, requestSong } from "../lib/song-picker";
+
+      const picks = (): NodeListOf<HTMLButtonElement> =>
+        document.querySelectorAll<HTMLButtonElement>("[data-song-pick]");
+
+      function showCurrentSong(): void {
+        const slug = currentSongSlug();
+        // Undefined: no bar on this page. Empty: it holds none of these songs.
+        if (slug === undefined) return;
+        for (const pick of picks()) {
+          if (pick.dataset.songPick === slug) pick.setAttribute("aria-current", "true");
+          else pick.removeAttribute("aria-current");
+        }
+      }
+
+      // This module runs once per visit however often the page is swapped in,
+      // so everything hangs off the document and nothing is bound twice.
+      document.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const slug = target?.closest<HTMLElement>("[data-song-pick]")?.dataset.songPick;
+        if (slug) requestSong(slug);
+      });
+      document.addEventListener(SONG_CHANGE, showCurrentSong);
+      document.addEventListener("astro:after-swap", showCurrentSong);
+      document.addEventListener("astro:page-load", showCurrentSong);
     </script>
     <script>
       import "../scripts/main";

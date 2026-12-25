@@ -3,9 +3,10 @@
  * BandcampPlayer - the site player, streamed by Bandcamp.
  *
  * Sits in the fixed glass bar at the top of every page (the slot the old
- * audio player used) and holds Bandcamp's embedded player for the release in
- * src/data/bandcamp.ts. The embed is transparent, so the glass and the stars
- * show through it.
+ * audio player used) and holds Bandcamp's embedded player for one release in
+ * src/data/bandcamp.ts: the default, or whichever song the visitor picks on
+ * the homepage (src/lib/song-picker.ts carries the request). The embed is
+ * transparent, so the glass and the stars show through it.
  *
  * Until the embed has loaded, and whenever no release ID is set, the bar
  * shows a facade: the release title and a link to Bandcamp. The facade fades
@@ -21,29 +22,37 @@
  * answering; and finally, if src/data/tracks.ts lists self-hosted files, a
  * native player streaming those, so the music always plays. With no tracks
  * listed the facade stays, linking to Bandcamp.
+ *
+ * A song the visitor picked is never swapped for a different one: if Bandcamp
+ * cannot play it, the facade stays and links to that song. Bandcamp's embed
+ * takes no commands, so a picked song loads ready to play.
  */
 import {
   BANDCAMP,
   BANDCAMP_PROXY_ORIGIN,
+  DEFAULT_SONG,
   bandcampEmbedUrl,
   bandcampProxyEmbedUrl,
   bandcampProxyHealthUrl,
+  playerLabel,
 } from "../data/bandcamp";
 import { SITE_TRACKS, hasSiteTracks } from "../data/tracks";
+import { PLAYER_ID } from "../lib/song-picker";
 
 const { release, artistName } = BANDCAMP;
 const hasEmbed = release.id !== "";
 const hasNative = hasSiteTracks();
 const hasProxy = BANDCAMP_PROXY_ORIGIN !== "";
-const label = `Bandcamp player: ${release.title} by ${artistName}`;
+const label = playerLabel(DEFAULT_SONG);
 const nativeLabel = `Site player: ${artistName}`;
 ---
 
 <div
   class="bc-player"
-  id="bandcamp-player"
+  id={PLAYER_ID}
   role="region"
   aria-label={label}
+  data-song={DEFAULT_SONG.slug}
   data-has-embed={hasEmbed ? "true" : "false"}
   data-has-native={hasNative ? "true" : "false"}
   data-native-label={nativeLabel}
@@ -92,7 +101,7 @@ const nativeLabel = `Site player: ${artistName}`;
           </svg>
         </button>
         <div class="bc-player__text">
-          <span class="bc-player__title" data-native="title" aria-live="polite">
+          <span class="bc-player__title" data-native="title">
             {SITE_TRACKS[0]?.title}
           </span>
           <span class="bc-player__sub">
@@ -142,8 +151,14 @@ const nativeLabel = `Site player: ${artistName}`;
               <path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" fill="currentColor" />
             </svg>
           </button>
-          <a class="bc-player__buy" href={release.url} target="_blank" rel="noopener noreferrer">
-            <span class="bc-player__cta-long">Buy on </span>Bandcamp
+          <a
+            class="bc-player__buy"
+            href={release.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-native="buy"
+          >
+            <span class="bc-player__cta-long">Buy on</span> Bandcamp{" "}
             <span aria-hidden="true">&nearr;</span>
             <span class="sr-only"> (opens in new tab)</span>
           </a>
@@ -152,6 +167,8 @@ const nativeLabel = `Site player: ${artistName}`;
       </div>
     )}
   </div>
+  <!-- Says once, politely, that the bar now holds another song -->
+  <span class="sr-only" role="status" data-player-announce></span>
 </div>
 
 <style>
@@ -335,6 +352,11 @@ const nativeLabel = `Site player: ${artistName}`;
 
   .bc-player__embed[hidden] {
     display: none;
+  }
+
+  /* Still invisible: let clicks through to the facade that shows meanwhile */
+  .bc-player:not(.is-loaded) .bc-player__embed {
+    pointer-events: none;
   }
 
   /* Staying a hair under 1 keeps Chromium's compositor on the blended render
@@ -565,6 +587,9 @@ const nativeLabel = `Site player: ${artistName}`;
     .bc-player {
       --bc-h: 120px;
 
+      /* Bandcamp's large player stops at 700px, so the bar hugs it: the player
+         plus this bar's own padding and border, not the page's content width */
+      max-width: calc(700px + 2 * 0.625rem + 2px);
       padding: 0.625rem;
     }
 
@@ -591,7 +616,7 @@ const nativeLabel = `Site player: ${artistName}`;
       display: block;
     }
 
-    /* Bandcamp's large player stops at 700px; keep it centred in a wider bar */
+    /* A facade or a narrow window can leave the bar another width */
     .bc-player__embed {
       max-width: 700px;
       margin: 0 auto;
@@ -643,9 +668,20 @@ const nativeLabel = `Site player: ${artistName}`;
 </style>
 
 <script>
-  import { PROBE_TIMEOUT_MS, fetchWithTimeout } from "../data/bandcamp";
+  import {
+    DEFAULT_SONG,
+    PROBE_TIMEOUT_MS,
+    bandcampEmbedUrl,
+    bandcampProxyEmbedUrl,
+    fetchWithTimeout,
+    findSong,
+    playerLabel,
+  } from "../data/bandcamp";
+  import type { Song } from "../data/bandcamp";
   import { formatTime } from "../data/tracks";
   import type { SiteTrack } from "../data/tracks";
+  import { PLAYER_ID, SONG_REQUEST, publishSong } from "../lib/song-picker";
+  import type { SongEventDetail } from "../lib/song-picker";
 
   /** Must match the `width >= 768px` breakpoint that sets --bc-h above. */
   const LARGE_QUERY = "(min-width: 768px)";
@@ -680,10 +716,12 @@ const nativeLabel = `Site player: ${artistName}`;
     ).then(() => undefined);
 
   interface NativePlayer {
-    /** Reveal the native player (loads the first track on first call). */
+    /** Reveal the native player (loads the first track if none is loaded). */
     show: () => void;
-    /** Hide it again, only when nothing is playing. Returns whether it did. */
-    hideIfIdle: () => boolean;
+    /** Silence it, let go of the audio and the OS media controls, and hide it. */
+    hide: () => void;
+    /** Whether nothing is playing. */
+    isIdle: () => boolean;
     /** Pause playback immediately (e.g. if detached during navigation). */
     pause: () => void;
   }
@@ -691,7 +729,11 @@ const nativeLabel = `Site player: ${artistName}`;
   // ---------------------------------------------------------------------
   // Native fallback player
   // ---------------------------------------------------------------------
-  function initNativePlayer(root: HTMLElement, native: HTMLElement): NativePlayer | null {
+  function initNativePlayer(
+    root: HTMLElement,
+    native: HTMLElement,
+    onTrack: (_track: SiteTrack) => void
+  ): NativePlayer | null {
     let tracks: SiteTrack[] = [];
     try {
       tracks = JSON.parse(native.dataset.tracks ?? "[]") as SiteTrack[];
@@ -716,9 +758,7 @@ const nativeLabel = `Site player: ${artistName}`;
 
     let index = 0;
     let seeking = false;
-    let started = false;
-    const embedLabel = root.getAttribute("aria-label") ?? "";
-    const nativeLabel = root.dataset.nativeLabel ?? "Site player";
+    let loaded = false;
     if (tracks.length > 1) root.classList.add("has-many-tracks");
 
     const setError = (message: string | null): void => {
@@ -769,12 +809,14 @@ const nativeLabel = `Site player: ${artistName}`;
       index = (i + tracks.length) % tracks.length;
       const track = tracks[index];
       if (!track) return;
+      loaded = true;
       setError(null);
       audio.src = track.src;
       title.textContent = track.title;
       if (count) count.textContent = tracks.length > 1 ? `· ${index + 1}/${tracks.length}` : "";
       setSeek(0, track.duration ?? NaN);
       setMediaSession(track);
+      onTrack(track);
       if (autoplay) void audio.play().catch(() => undefined);
     };
 
@@ -838,27 +880,50 @@ const nativeLabel = `Site player: ${artistName}`;
       }
     };
 
+    const releaseMediaSession = (): void => {
+      if (!("mediaSession" in navigator)) return;
+      navigator.mediaSession.metadata = null;
+      for (const action of ["play", "pause", "previoustrack", "nexttrack"] as const) {
+        try {
+          navigator.mediaSession.setActionHandler(action, null);
+        } catch {
+          /* unsupported action */
+        }
+      }
+    };
+
+    const reveal = (): void => {
+      native.hidden = false;
+      root.classList.add("is-native");
+      root.classList.remove("is-loaded");
+    };
+
     return {
       show: () => {
-        if (!started) {
+        if (!loaded) {
           // Nothing is fetched and no OS media controls are claimed until the
-          // fallback is really needed
-          started = true;
+          // native player is really needed
           loadTrack(0, false);
           registerMediaSessionActions();
         }
-        native.hidden = false;
-        root.classList.add("is-native");
-        root.classList.remove("is-loaded");
-        root.setAttribute("aria-label", nativeLabel);
+        reveal();
       },
-      hideIfIdle: () => {
-        if (!audio.paused) return false;
+      hide: () => {
+        audio.pause();
+        if (loaded) {
+          // Without a source, a media key cannot restart it behind the embed.
+          // load() also drops the pending `pause` event, so reset by hand.
+          loaded = false;
+          audio.removeAttribute("src");
+          audio.load();
+          releaseMediaSession();
+        }
+        setError(null);
+        root.classList.remove("is-playing", "is-native");
+        play.setAttribute("aria-label", "Play");
         native.hidden = true;
-        root.classList.remove("is-native");
-        root.setAttribute("aria-label", embedLabel);
-        return true;
       },
+      isIdle: () => audio.paused,
       pause: () => {
         audio.pause();
       },
@@ -869,43 +934,62 @@ const nativeLabel = `Site player: ${artistName}`;
   // Mode selection: embed if it will really render, else native, else facade
   // ---------------------------------------------------------------------
   function initBandcampPlayer(): void {
-    const root = document.getElementById("bandcamp-player");
+    const root = document.getElementById(PLAYER_ID);
     if (!root) return;
     // With transition:persist the element, its iframe and its audio survive
     // navigation, so this runs once per element
     if (root.dataset.bcReady === "true") return;
     root.dataset.bcReady = "true";
 
-    const frame = root.querySelector<HTMLIFrameElement>(".bc-player__embed");
+    /** The song the bar is set to: the default until the visitor picks one. */
+    let song: Song = findSong(root.dataset.song) ?? DEFAULT_SONG;
+    /** Whether the visitor asked for it, so nothing may stand in for it. */
+    let picked = false;
+    /**
+     * Goes up whenever a pick, a size switch, a new load or a ready message
+     * overtakes the probes and relay checks in flight. One that comes back to
+     * find it has moved on is stale and must not touch the bar.
+     */
+    let check = 0;
+    /** The value of `check` while the relay is being asked, else 0. */
+    let relayCheck = 0;
+    /** Both sources gave up on the current song (a late one may still recover). */
+    let failed = false;
+
+    /** Null when no release ID is configured. Replaced for every load. */
+    let frame = root.querySelector<HTMLIFrameElement>(".bc-player__embed");
+    const facade = root.querySelector<HTMLAnchorElement>(".bc-player__facade");
+    const facadeTitle = facade?.querySelector<HTMLElement>(".bc-player__title");
+    const buy = root.querySelector<HTMLAnchorElement>('[data-native="buy"]');
+    const announcer = root.querySelector<HTMLElement>("[data-player-announce]");
+
+    const announce = (title: string): void => {
+      if (announcer) announcer.textContent = `Player switched to ${title}`;
+    };
+
     const nativeEl = root.querySelector<HTMLElement>(".bc-player__native");
     let native: NativePlayer | null = null;
     try {
-      native = nativeEl ? initNativePlayer(root, nativeEl) : null;
+      native = nativeEl
+        ? // A stand-in track is none of the songs on the list
+          initNativePlayer(root, nativeEl, () => publishSong(root, ""))
+        : null;
     } catch {
       // A fallback-only failure must never take the Bandcamp path down
       native = null;
-    }
-
-    if (!frame) {
-      // No release ID configured: native player if there are tracks, else facade
-      native?.show();
-      const onDetachedSwap = (): void => {
-        if (!root.isConnected) {
-          native?.pause();
-          document.removeEventListener("astro:after-swap", onDetachedSwap);
-        }
-      };
-      document.addEventListener("astro:after-swap", onDetachedSwap);
-      return;
     }
 
     const wide = window.matchMedia(LARGE_QUERY);
     let graceTimer: number | undefined;
     /** The src currently requested; a ready message for anything else is stale. */
     let currentSrc = "";
+    /** Whether that src is the large size. */
+    let currentWide = false;
     /** Which host the player is being loaded from. */
     type Source = "bandcamp" | "proxy";
     let source: Source = "bandcamp";
+    /** The host that last delivered a working player: later loads go straight to it. */
+    let working: Source | null = null;
     let proxyTried = false;
     const proxyOrigin = root.dataset.proxyOrigin ?? "";
     const proxyHealth = root.dataset.proxyHealth ?? "";
@@ -913,19 +997,74 @@ const nativeLabel = `Site player: ${artistName}`;
 
     const wantedSrc = (from: Source = source): string | undefined => {
       if (from === "proxy")
-        return wide.matches ? frame.dataset.proxyLarge : frame.dataset.proxySmall;
-      return wide.matches ? frame.dataset.srcLarge : frame.dataset.srcSmall;
+        return wide.matches ? frame?.dataset.proxyLarge : frame?.dataset.proxySmall;
+      return wide.matches ? frame?.dataset.srcLarge : frame?.dataset.srcSmall;
+    };
+
+    /** Name the bar after what it is showing. */
+    const setLabel = (): void => {
+      const standIn = root.classList.contains("is-native") && !picked;
+      root.setAttribute(
+        "aria-label",
+        standIn ? (root.dataset.nativeLabel ?? "Site player") : playerLabel(song)
+      );
+    };
+
+    /** Point the facade, the embed and the buy link at the current song. */
+    const describeSong = (): void => {
+      const { release } = song;
+      if (facade) facade.href = release.url;
+      if (facadeTitle) facadeTitle.textContent = song.title;
+      if (buy) buy.href = release.url;
+      if (frame) {
+        frame.title = playerLabel(song);
+        frame.dataset.srcLarge = bandcampEmbedUrl(release, "large");
+        frame.dataset.srcSmall = bandcampEmbedUrl(release, "small");
+        if (proxyOrigin) {
+          frame.dataset.proxyLarge = bandcampProxyEmbedUrl(release, "large");
+          frame.dataset.proxySmall = bandcampProxyEmbedUrl(release, "small");
+        }
+      }
+    };
+
+    /**
+     * Swap in a fresh iframe (hidden, empty unless `src` is given). The old
+     * one goes with its audio; a late message from it no longer matches
+     * `frame.contentWindow`; and, unlike changing `src`, the Back button does
+     * not step through the songs that were picked.
+     */
+    const replaceFrame = (src?: string): void => {
+      if (!frame) return;
+      const fresh = frame.cloneNode(false) as HTMLIFrameElement;
+      fresh.hidden = true;
+      if (src) fresh.src = src;
+      else fresh.removeAttribute("src");
+      fresh.addEventListener("load", onFrameLoad);
+      const old = frame;
+      frame = fresh;
+      currentSrc = src ? fresh.src : "";
+      old.replaceWith(fresh);
+    };
+
+    const onFrameLoad = (event: Event): void => {
+      // The player script usually reports ready before `load` (which waits for
+      // artwork and styles); if it has not yet, give it a fresh grace period
+      // from here so slow HTML and a slow script are each tolerated.
+      if (event.target !== frame || !frame?.src) return;
+      if (!root.classList.contains("is-loaded")) armGrace();
     };
 
     const setSrc = (from: Source): void => {
       const src = wantedSrc(from);
       if (!src || !root.isConnected) return;
+      check++;
       source = from;
-      currentSrc = src;
+      currentWide = wide.matches;
+      failed = false;
       root.classList.remove("is-loaded");
+      replaceFrame(src);
       // Keep the fallback visible (if it is) until the player reports ready
-      if (!root.classList.contains("is-native")) frame.hidden = false;
-      frame.src = src;
+      if (frame && !root.classList.contains("is-native")) frame.hidden = false;
       armGrace();
     };
 
@@ -934,23 +1073,28 @@ const nativeLabel = `Site player: ${artistName}`;
      * whether Bandcamp is answering it with a real player, and use that.
      */
     const tryProxy = (): void => {
-      if (proxyTried || !proxyOrigin || !proxyHealth || !frame.dataset.proxyLarge) {
+      if (proxyTried || !proxyOrigin || !proxyHealth || !frame?.dataset.proxyLarge) {
         showFallback();
         return;
       }
       proxyTried = true;
+      const mine = ++check;
+      relayCheck = mine;
       fetchWithTimeout(
         proxyHealth,
         { mode: "cors", credentials: "omit", cache: "no-store" },
         PROBE_TIMEOUT_MS
       )
         .then((response) => (response.ok ? response.json() : Promise.reject(new Error("health"))))
-        .then((health: { ok?: boolean }) => {
-          if (!root.isConnected) return;
-          if (health.ok) setSrc("proxy");
+        .then((health: { ok?: boolean }) => health.ok === true)
+        .catch(() => false)
+        .then((ok) => {
+          // Another song was picked, or Bandcamp came through after all
+          if (mine !== check || !root.isConnected) return;
+          relayCheck = 0;
+          if (ok) setSrc("proxy");
           else showFallback();
-        })
-        .catch(showFallback);
+        });
     };
 
     const armGrace = (): void => {
@@ -966,16 +1110,23 @@ const nativeLabel = `Site player: ${artistName}`;
 
     const showFallback = (): void => {
       if (!root.isConnected) return;
+      failed = true;
+      // Whatever loads next starts over from Bandcamp itself
+      source = "bandcamp";
+      working = null;
       root.classList.remove("is-loaded");
-      frame.hidden = true;
-      if (native) native.show();
-      /* otherwise the facade stays: it links to the release on Bandcamp */
+      if (frame) frame.hidden = true;
+      // Someone who picked a song gets that song's facade, which links to it on
+      // Bandcamp, not a different song. Without tracks the facade stays too.
+      if (!picked) native?.show();
+      setLabel();
     };
 
     const teardown = (): void => {
       window.clearTimeout(graceTimer);
       window.removeEventListener("message", onMessage);
       wide.removeEventListener("change", load);
+      document.removeEventListener(SONG_REQUEST, onRequest);
       document.removeEventListener("astro:after-swap", onAfterSwap);
     };
 
@@ -992,7 +1143,8 @@ const nativeLabel = `Site player: ${artistName}`;
         teardown();
         return;
       }
-      if (!allowedOrigins.has(event.origin) || event.source !== frame.contentWindow) return;
+      if (!frame || !allowedOrigins.has(event.origin) || event.source !== frame.contentWindow)
+        return;
       const data: unknown = event.data;
       const ready =
         data === READY_MESSAGE ||
@@ -1001,21 +1153,27 @@ const nativeLabel = `Site player: ${artistName}`;
           (data as { data?: unknown }).data === READY_MESSAGE);
       if (!ready || !frame.src || frame.src !== currentSrc) return;
       window.clearTimeout(graceTimer);
-      // The fallback may already be up (slow connection); take over only if
-      // the visitor is not listening to it
-      if (root.classList.contains("is-native") && !(native && native.hideIfIdle())) return;
+      source = event.origin === BANDCAMP_ORIGIN ? "bandcamp" : "proxy";
+      working = source;
+      // Whatever was still being checked no longer matters
+      check++;
+      if (currentWide !== wide.matches) {
+        // The viewport crossed the breakpoint while this was loading
+        setSrc(source);
+        return;
+      }
+      if (root.classList.contains("is-native")) {
+        // The fallback is already up (slow connection); take over only if the
+        // visitor is not listening to it
+        if (native && !native.isIdle()) return;
+        native?.hide();
+      }
+      failed = false;
       frame.hidden = false;
       root.classList.add("is-loaded");
+      publishSong(root, song.slug);
+      setLabel();
     };
-    window.addEventListener("message", onMessage);
-    document.addEventListener("astro:after-swap", onAfterSwap);
-
-    frame.addEventListener("load", () => {
-      // The player script usually reports ready before `load` (which waits for
-      // artwork and styles); if it has not yet, give it a fresh grace period
-      // from here so slow HTML and a slow script are each tolerated.
-      if (frame.src && !root.classList.contains("is-loaded")) armGrace();
-    });
 
     const load = (): void => {
       // The page may have been swapped by a view transition since this ran.
@@ -1024,29 +1182,76 @@ const nativeLabel = `Site player: ${artistName}`;
         teardown();
         return;
       }
-      const src = wantedSrc();
-      if (!src || frame.src === src) return;
-      if (source === "proxy") {
-        // Already on the relay (size switch): no probing needed
-        setSrc("proxy");
+      if (!frame || !song.release.id) {
+        // No ID configured: nothing is requested from bandcamp.com
+        showFallback();
         return;
       }
+      // The relay is being asked; its answer loads the size wanted by then
+      if (relayCheck !== 0 && relayCheck === check) return;
+      const mine = ++check;
+      const src = wantedSrc();
+      if (!src || frame.src === src) return;
+      if (source === "proxy" || working === source) {
+        // This host is known to deliver (size switch or a later pick)
+        setSrc(source);
+        return;
+      }
+      const moot = (): boolean => mine !== check || !root.isConnected;
       // Bandcamp's page and its CDN must both answer; a blocked CDN leaves a
       // blank player that still fires `load`.
       Promise.all([probe(src), probe(BCBITS_PROBE)])
         .then(() => {
-          // The viewport may have crossed the breakpoint again meanwhile
-          if (!root.isConnected || wantedSrc("bandcamp") !== src || frame.src === src) return;
-          setSrc("bandcamp");
+          if (!moot()) setSrc("bandcamp");
         })
         .catch(() => {
-          frame.removeAttribute("src");
+          if (moot()) return;
+          root.classList.remove("is-loaded");
+          replaceFrame();
           tryProxy();
         });
     };
 
-    load();
+    /** Drop whatever is loading or loaded and set the bar to another song. */
+    const switchTo = (next: Song): void => {
+      check++;
+      window.clearTimeout(graceTimer);
+      const changed = root.dataset.song !== next.slug;
+      song = next;
+      picked = true;
+      failed = false;
+      proxyTried = false;
+      root.classList.remove("is-loaded");
+      replaceFrame();
+      describeSong();
+      publishSong(root, next.slug);
+      if (changed) announce(next.title);
+    };
+
+    const pickSong = (next: Song): void => {
+      const held = song === next && !failed && !root.classList.contains("is-native");
+      picked = true;
+      // Already here or on its way: leave it, and whatever is playing, alone
+      if (held) return;
+      // An explicit choice wins over the native player even while it plays
+      native?.hide();
+      switchTo(next);
+      // `source` still names the relay if that is what has been working
+      load();
+      setLabel();
+    };
+
+    const onRequest = (event: CustomEvent<SongEventDetail>): void => {
+      if (!root.isConnected) return;
+      const next = findSong(event.detail.slug);
+      if (next) pickSong(next);
+    };
+
+    window.addEventListener("message", onMessage);
+    document.addEventListener("astro:after-swap", onAfterSwap);
+    document.addEventListener(SONG_REQUEST, onRequest);
     wide.addEventListener("change", load);
+    load();
   }
 
   initBandcampPlayer();

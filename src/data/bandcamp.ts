@@ -1,5 +1,11 @@
 /**
- * The Bandcamp release the site player streams (src/components/BandcampPlayer.astro).
+ * The songs the site player can hold (src/components/BandcampPlayer.astro).
+ *
+ * `BANDCAMP.release` is the one it opens with; `SONGS` is every release a
+ * visitor can pick on the homepage, and drives both that list and the player.
+ * A release added here must also be allowed on the relay: ALLOWED_RELEASES in
+ * workers/bandcamp-proxy/wrangler.toml and DEFAULT_ALLOWED_RELEASES in its
+ * src/index.js (tests/bandcamp.test.js checks that they agree).
  *
  * `id` is the numeric Bandcamp ID the embedded player needs. To find it, open
  * the release on Bandcamp while logged in, click "Share / Embed", pick any
@@ -30,6 +36,55 @@ export const BANDCAMP = {
     id: "2665327263",
   } as BandcampRelease,
 } as const;
+
+/** A song the player can hold. */
+export interface Song {
+  /** Stable key shared by the homepage list and the player. */
+  slug: string;
+  title: string;
+  release: BandcampRelease;
+}
+
+const toSong = (release: BandcampRelease): Song => ({
+  slug: release.url.slice(release.url.lastIndexOf("/") + 1),
+  title: release.title,
+  release,
+});
+
+/** What the player holds until the visitor picks something else. */
+export const DEFAULT_SONG: Song = toSong(BANDCAMP.release);
+
+/** Every pickable song, in the order the homepage lists them. */
+export const SONGS: readonly Song[] = [
+  DEFAULT_SONG,
+  toSong({
+    title: "Slowburner",
+    url: "https://simonlowes.bandcamp.com/album/slowburner",
+    kind: "album",
+    id: "3460261596",
+  }),
+  toSong({
+    title: "False Light",
+    url: "https://simonlowes.bandcamp.com/track/false-light",
+    kind: "track",
+    id: "2447536455",
+  }),
+  toSong({
+    title: "Stolen Moment",
+    url: "https://simonlowes.bandcamp.com/track/stolen-moment",
+    kind: "track",
+    id: "4001203602",
+  }),
+];
+
+export function findSong(slug: string | undefined): Song | undefined {
+  return SONGS.find((song) => song.slug === slug);
+}
+
+/** Accessible name of the player bar (and of the embed) while it holds a song. */
+export function playerLabel(song: Song): string {
+  return `Bandcamp player: ${song.title} by ${BANDCAMP.artistName}`;
+}
 
 /** Bandcamp's two full-width embed sizes and their fixed heights in px. */
 export const BANDCAMP_PLAYER_HEIGHTS = {
