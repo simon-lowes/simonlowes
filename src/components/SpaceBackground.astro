@@ -1,102 +1,90 @@
 ---
 /**
- * SpaceBackground - Astro wrapper for Three.js starfield
- * Creates an immersive cosmic background with parallax star layers
+ * SpaceBackground: the live sky behind every page. A Three.js canvas over a dark
+ * ground, with a still frame of the same sky for browsers that cannot draw it.
+ * How it behaves is in scripts/sky/sky.ts. The pictures it is made from must be
+ * credited on every page that shows them: that is SkyCredit.astro, in the footer.
  */
 import MotionPermissionPrompt from "./MotionPermissionPrompt.astro";
 ---
 
-<canvas id="starfield-canvas" aria-hidden="true" transition:persist="starfield"></canvas>
+<div id="sky" class="sky" data-state="loading" aria-hidden="true" transition:persist="sky">
+  <canvas class="sky__canvas"></canvas>
+</div>
+<noscript>
+  <style>
+    #sky {
+      background-image: var(--sky-still-image);
+    }
+  </style>
+</noscript>
 <MotionPermissionPrompt />
 
 <style>
-  #starfield-canvas {
+  .sky {
+    /* Only fetched if something below uses it */
+    --sky-still-image: url("/sky/still.avif");
+
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100vw;
     height: 100vh;
     height: 100dvh;
     z-index: -1;
+    overflow: hidden;
     pointer-events: none;
-    background: var(--color-bg-primary);
+    background: var(--color-bg-primary) center / cover no-repeat;
   }
 
-  /* Fallback gradient for no-WebGL browsers */
-  @supports not (display: grid) {
-    #starfield-canvas {
-      background: linear-gradient(
-        135deg,
-        var(--color-bg-primary) 0%,
-        var(--color-bg-nebula) 25%,
-        #0d1b2a 50%,
-        #1b263b 75%,
-        var(--color-bg-primary) 100%
-      );
-      animation: nebula-drift 30s ease-in-out infinite alternate;
+  @media (max-aspect-ratio: 1 / 1) {
+    .sky {
+      --sky-still-image: url("/sky/still-phone.avif");
     }
+  }
 
-    @keyframes nebula-drift {
-      0% {
-        background-position: 0% 0%;
-      }
-      100% {
-        background-position: 100% 100%;
-      }
+  .sky__canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+
+  .sky[data-state="live"] .sky__canvas {
+    opacity: 1;
+    transition: opacity 1.4s ease-out;
+  }
+
+  /* Once a still has been needed it stays underneath, so the canvas fades in over it */
+  .sky[data-had-still] {
+    background-image: var(--sky-still-image);
+  }
+
+  /* The still is as bright as the homepage; hold it back where people read */
+  .sky::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--color-bg-primary);
+    opacity: 0;
+  }
+
+  :global(body[data-sky="reading"]) .sky:not([data-state="live"])::after {
+    opacity: 0.6;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sky[data-state="live"] .sky__canvas {
+      transition: none;
     }
   }
 </style>
 
 <script>
-  import { initStarfield, updateParallax, cleanup } from "../scripts/starfield";
+  import { startSky } from "../scripts/sky/sky";
 
-  const canvas = document.getElementById("starfield-canvas") as HTMLCanvasElement;
-
-  if (canvas) {
-    // Check WebGL support without consuming the context
-    // (creating a context on the actual canvas would prevent Three.js from using it)
-    const testCanvas = document.createElement("canvas");
-    const hasWebGL = !!(
-      testCanvas.getContext("webgl") || testCanvas.getContext("experimental-webgl")
-    );
-
-    if (!hasWebGL) {
-      // WebGL not supported - CSS fallback
-      canvas.style.background = `
-        radial-gradient(ellipse at 20% 30%, rgba(45, 27, 78, 0.4) 0%, transparent 50%),
-        radial-gradient(ellipse at 80% 70%, rgba(13, 27, 42, 0.4) 0%, transparent 50%),
-        linear-gradient(135deg, var(--color-bg-primary) 0%, var(--color-bg-nebula) 50%, var(--color-bg-primary) 100%)
-      `;
-    } else {
-      // Initialize Three.js starfield
-      try {
-        initStarfield(canvas);
-
-        // Add mousemove listener for parallax effect
-        document.addEventListener("mousemove", (e) => {
-          const normalizedX = (e.clientX / window.innerWidth) * 2 - 1;
-          const normalizedY = (e.clientY / window.innerHeight) * 2 - 1;
-          updateParallax(normalizedX, normalizedY);
-        });
-      } catch (error) {
-        // If Three.js fails, set CSS fallback
-        canvas.style.background = `
-          radial-gradient(ellipse at 20% 30%, rgba(45, 27, 78, 0.4) 0%, transparent 50%),
-          radial-gradient(ellipse at 80% 70%, rgba(13, 27, 42, 0.4) 0%, transparent 50%),
-          linear-gradient(135deg, var(--color-bg-primary) 0%, var(--color-bg-nebula) 50%, var(--color-bg-primary) 100%)
-        `;
-        void error;
-      }
-    }
-  }
-
-  // With transition:persist, the canvas survives navigation
-  // Only cleanup on actual page unload (closing tab/browser)
-  window.addEventListener("beforeunload", cleanup);
-
-  // Handle View Transitions - ensure animation continues after swap
-  document.addEventListener("astro:after-swap", () => {
-    // Canvas persists, but we may need to ensure render loop continues
-    // The starfield instance remains alive, so no action needed
-  });
+  // This module runs once per visit; transition:persist carries the element, its
+  // canvas and the running sky across every in-site navigation.
+  startSky();
 </script>

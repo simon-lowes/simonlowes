@@ -22,129 +22,79 @@ const TIER_ORDER: readonly QualityTier[] = [
 ];
 
 export interface QualityConfig {
-  // Particle counts
-  farStarCount: number;
-  midStarCount: number;
-  nearStarCount: number;
-  galaxyCount: number;
+  // Buffers
+  pixelRatioLimit: number;
+  maxScreenPixels: number; // Cap on the screen buffer, so a 4K or 5K display cannot overload a GPU
+  gasScale: number; // Size of the gas pass relative to the screen buffer
+  maxGasPixels: number; // Cap on the gas pass, the expensive one; it is upsampled sharply
 
-  // Post-processing
-  bloomEnabled: boolean;
-  bloomIntensity: number;
-  chromaticEnabled: boolean;
-  grainEnabled: boolean;
-  vignetteEnabled: boolean;
-  adaptiveExposureEnabled: boolean;
+  // Gas shader
+  warpModes: number; // Eddies in the warp (up to 8)
+  flowEnabled: boolean; // Fine streaming of the gas
+  reliefSteps: number; // Ray steps onto the relief surface
+  filamentOctaves: number; // Layers of fine filaments
 
-  // Star rendering
-  realisticPsfEnabled: boolean; // Airy disk + diffraction spikes
-
-  // Volumetric effects
-  volumetricNebulaEnabled: boolean; // Raymarched 3D gas clouds (expensive)
-
-  // Deep-sky backdrop (always on; these scale its cost)
-  backdropTextureWidth: number; // Offscreen noise texture width in pixels
-  backdropOctaves: number; // Fractal noise detail
-  backdropUpdateInterval: number; // Re-render the noise every N frames
-  backdropIntensity: number; // Brightness multiplier
-
-  // Hero galaxy (always on; particle count scales its cost)
-  heroGalaxyCount: number;
-  heroGalaxyRestingReveal: number; // Fraction of particles shown between surges
+  // Content
+  starCount: number; // For a full-width window
+  largeTextures: boolean; // May load the large pictures when the window can show them
 
   // Performance
   targetFps: number;
-  pixelRatioLimit: number;
 }
 
 const QUALITY_PRESETS: Record<QualityTier, QualityConfig> = {
   [QualityTier._LOW]: {
-    farStarCount: 2600, // +30% density
-    midStarCount: 520,
-    nearStarCount: 104,
-    galaxyCount: 15,
-    bloomEnabled: false,
-    bloomIntensity: 0,
-    chromaticEnabled: false,
-    grainEnabled: false,
-    vignetteEnabled: true, // Vignette is cheap, keep it
-    adaptiveExposureEnabled: false,
-    realisticPsfEnabled: false,
-    volumetricNebulaEnabled: false,
-    backdropTextureWidth: 384,
-    backdropOctaves: 3,
-    backdropUpdateInterval: 3,
-    backdropIntensity: 0.6, // No tone mapping on LOW, so keep the haze off the text
-    heroGalaxyCount: 3000,
-    heroGalaxyRestingReveal: 0.6,
+    pixelRatioLimit: 1.5,
+    maxScreenPixels: 2_100_000,
+    gasScale: 0.5,
+    maxGasPixels: 450_000,
+    warpModes: 4,
+    flowEnabled: false,
+    reliefSteps: 1,
+    filamentOctaves: 1,
+    starCount: 2200,
+    largeTextures: false,
     targetFps: 30,
-    pixelRatioLimit: 1,
   },
   [QualityTier._MEDIUM]: {
-    farStarCount: 5200, // +30% density
-    midStarCount: 780,
-    nearStarCount: 156,
-    galaxyCount: 25,
-    bloomEnabled: true,
-    bloomIntensity: 0.8,
-    chromaticEnabled: false,
-    grainEnabled: false,
-    vignetteEnabled: true,
-    adaptiveExposureEnabled: true, // Low cost, enable at MEDIUM+
-    realisticPsfEnabled: false, // Keep simple stars for performance
-    volumetricNebulaEnabled: false,
-    backdropTextureWidth: 640,
-    backdropOctaves: 4,
-    backdropUpdateInterval: 2,
-    backdropIntensity: 0.85,
-    heroGalaxyCount: 8000,
-    heroGalaxyRestingReveal: 0.6,
+    pixelRatioLimit: 1.75,
+    maxScreenPixels: 3_700_000,
+    gasScale: 0.7,
+    maxGasPixels: 1_000_000,
+    warpModes: 6,
+    flowEnabled: true,
+    reliefSteps: 1,
+    filamentOctaves: 1,
+    starCount: 5000,
+    largeTextures: false,
     targetFps: 30,
-    pixelRatioLimit: 1.5,
   },
   [QualityTier._HIGH]: {
-    farStarCount: 10400, // +30% density
-    midStarCount: 1300,
-    nearStarCount: 260,
-    galaxyCount: 40,
-    bloomEnabled: true,
-    bloomIntensity: 1.2,
-    chromaticEnabled: true,
-    grainEnabled: true,
-    vignetteEnabled: true,
-    adaptiveExposureEnabled: true,
-    realisticPsfEnabled: true, // Airy disk + diffraction spikes
-    volumetricNebulaEnabled: true, // Raymarched 3D gas clouds: the showpiece, on by default
-    backdropTextureWidth: 1024,
-    backdropOctaves: 5,
-    backdropUpdateInterval: 1,
-    backdropIntensity: 1.0,
-    heroGalaxyCount: 20000,
-    heroGalaxyRestingReveal: 0.65,
-    targetFps: 60,
     pixelRatioLimit: 2,
+    maxScreenPixels: 8_300_000,
+    gasScale: 1,
+    maxGasPixels: 2_600_000,
+    warpModes: 8,
+    flowEnabled: true,
+    reliefSteps: 2,
+    filamentOctaves: 2,
+    starCount: 10000,
+    largeTextures: true,
+    targetFps: 60,
   },
+  // The same picture as HIGH, with more pixels in the gas pass on large displays
   [QualityTier._ULTRA]: {
-    farStarCount: 15600, // +30% density
-    midStarCount: 1950,
-    nearStarCount: 390,
-    galaxyCount: 60,
-    bloomEnabled: true,
-    bloomIntensity: 1.4,
-    chromaticEnabled: true,
-    grainEnabled: true,
-    vignetteEnabled: true,
-    adaptiveExposureEnabled: true,
-    realisticPsfEnabled: true, // Airy disk + diffraction spikes
-    volumetricNebulaEnabled: true, // Raymarched 3D gas clouds
-    backdropTextureWidth: 1280,
-    backdropOctaves: 6,
-    backdropUpdateInterval: 1,
-    backdropIntensity: 1.0,
-    heroGalaxyCount: 36000,
-    heroGalaxyRestingReveal: 0.7,
-    targetFps: 60,
     pixelRatioLimit: 2,
+    maxScreenPixels: 8_300_000,
+    gasScale: 1,
+    maxGasPixels: 4_000_000,
+    warpModes: 8,
+    flowEnabled: true,
+    reliefSteps: 2,
+    filamentOctaves: 2,
+    starCount: 10000,
+    largeTextures: true,
+    targetFps: 60,
   },
 };
 
@@ -301,6 +251,22 @@ export const MOBILE_MAX_TIER = QualityTier._MEDIUM;
 /** Consecutive 60-frame windows at full frame rate before trying the next tier up. */
 const HEADROOM_WINDOWS_TO_UPGRADE = 3;
 
+/** Frames per window the probe judges. */
+const WINDOW_FRAMES = 60;
+
+/** Frames ignored after a (re)start: uploads, compiles and the first draws run long. */
+const SETTLING_FRAMES = 10;
+
+/**
+ * A single gap longer than this is an interruption (sleep, a dragged window), not a
+ * frame. Two in a row are frames: the device really is that slow.
+ */
+const INTERRUPTION_MS = 1000;
+
+/** On a very slow device a full window takes too long, so a part-full one is judged after this. */
+const SLOW_WINDOW_MS = 3000;
+const SLOW_WINDOW_FRAMES = 6;
+
 export class QualityManager {
   private currentTier: QualityTier;
   private detectedTier: QualityTier;
@@ -313,8 +279,11 @@ export class QualityManager {
   private gpuString: string | null = null;
   private deviceMemory: number | null = null;
   private isMobile: boolean;
-  private fpsHistory: number[] = [];
-  private lastFrameTime = 0;
+  /** Frame times in ms, newest last */
+  private frameTimes: number[] = [];
+  private lastFrameTime: number | null = null;
+  private settling = SETTLING_FRAMES;
+  private lastGapWasLong = false;
   private adaptiveEnabled = true;
   private onQualityChange?: (_config: QualityConfig) => void;
 
@@ -463,7 +432,7 @@ export class QualityManager {
     this.userOverride = null;
     this.currentTier = this.detectedTier;
     this.ceilingTier = this.maxTier;
-    this.headroomWindows = 0;
+    this.restartProbe();
     this.saveUserPreference(null);
     this.onQualityChange?.(this.getConfig());
   }
@@ -483,6 +452,19 @@ export class QualityManager {
   }
 
   /**
+   * Start measuring afresh. Call whenever the animation starts or resumes, and after
+   * anything that makes a few frames run long for reasons other than the tier's cost
+   * (textures uploaded, a tier applied, the window resized).
+   */
+  restartProbe(): void {
+    this.frameTimes = [];
+    this.lastFrameTime = null;
+    this.headroomWindows = 0;
+    this.settling = SETTLING_FRAMES;
+    this.lastGapWasLong = false;
+  }
+
+  /**
    * Record a frame time for FPS monitoring
    * Call this every frame to enable adaptive quality
    */
@@ -491,23 +473,28 @@ export class QualityManager {
       return; // Don't adapt if disabled or user has override
     }
 
-    if (this.lastFrameTime > 0) {
-      const frameTime = timestamp - this.lastFrameTime;
-      const fps = 1000 / frameTime;
+    const last = this.lastFrameTime;
+    this.lastFrameTime = timestamp;
+    if (last === null) return;
 
-      // Keep rolling window of last 60 frames
-      this.fpsHistory.push(fps);
-      if (this.fpsHistory.length > 60) {
-        this.fpsHistory.shift();
-      }
-
-      // Check for quality adjustment every 60 frames
-      if (this.fpsHistory.length === 60) {
-        this.checkAdaptiveQuality();
-      }
+    const frameTime = timestamp - last;
+    const longGap = frameTime > INTERRUPTION_MS;
+    const interrupted = longGap && !this.lastGapWasLong;
+    this.lastGapWasLong = longGap;
+    if (frameTime <= 0 || interrupted) return;
+    if (this.settling > 0) {
+      this.settling--;
+      return;
     }
 
-    this.lastFrameTime = timestamp;
+    this.frameTimes.push(frameTime);
+    if (this.frameTimes.length > WINDOW_FRAMES) this.frameTimes.shift();
+
+    const total = this.frameTimes.reduce((a, b) => a + b, 0);
+    const slowWindow = total >= SLOW_WINDOW_MS && this.frameTimes.length >= SLOW_WINDOW_FRAMES;
+    if (this.frameTimes.length === WINDOW_FRAMES || slowWindow) {
+      this.checkAdaptiveQuality((1000 * this.frameTimes.length) / total);
+    }
   }
 
   /**
@@ -517,51 +504,45 @@ export class QualityManager {
    * to each tier's target FPS, so "full frame rate" means the tier is holding
    * its own target, not that the display is faster.
    */
-  private checkAdaptiveQuality(): void {
-    const avgFps = this.fpsHistory.reduce((a, b) => a + b, 0) / this.fpsHistory.length;
+  private checkAdaptiveQuality(avgFps: number): void {
     const targetFps = QUALITY_PRESETS[this.currentTier].targetFps;
 
     // Downgrade if consistently below 80% of target
     if (avgFps < targetFps * 0.8) {
       const newTier = this.lowerTier(this.currentTier);
       if (newTier !== this.currentTier) {
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[Quality] Adaptive downgrade: ${this.currentTier} -> ${newTier} (avg FPS: ${avgFps.toFixed(1)})`
-          );
-        }
-        this.currentTier = newTier;
         this.ceilingTier = newTier;
-        this.headroomWindows = 0;
-        this.fpsHistory = []; // Reset history
-        this.onQualityChange?.(this.getConfig());
+        this.adaptTo(newTier, avgFps);
       }
       return;
     }
 
     // Upgrade after sustained headroom, never past the ceiling
-    if (avgFps >= targetFps * 0.97) {
-      this.headroomWindows++;
-    } else {
+    if (avgFps < targetFps * 0.97) {
       this.headroomWindows = 0;
+      return;
     }
-
+    this.headroomWindows++;
+    this.frameTimes = []; // The next window is a new one
     if (this.headroomWindows >= HEADROOM_WINDOWS_TO_UPGRADE) {
       this.headroomWindows = 0;
       const newTier = this.higherTier(this.currentTier);
       if (newTier !== this.currentTier && tierValue(newTier) <= tierValue(this.ceilingTier)) {
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[Quality] Adaptive upgrade: ${this.currentTier} -> ${newTier} (avg FPS: ${avgFps.toFixed(1)})`
-          );
-        }
-        this.currentTier = newTier;
-        this.fpsHistory = []; // Reset history
-        this.onQualityChange?.(this.getConfig());
+        this.adaptTo(newTier, avgFps);
       }
     }
+  }
+
+  private adaptTo(tier: QualityTier, avgFps: number): void {
+    if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Quality] Adaptive change: ${this.currentTier} -> ${tier} (avg FPS: ${avgFps.toFixed(1)})`
+      );
+    }
+    this.currentTier = tier;
+    this.restartProbe();
+    this.onQualityChange?.(this.getConfig());
   }
 
   private lowerTier(tier: QualityTier): QualityTier {

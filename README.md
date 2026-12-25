@@ -6,7 +6,7 @@ Official website for Simon Lowes, an alternative rock musician, singer-songwrite
 
 ## Features
 
-- Three.js animated starfield background with parallax effect
+- Live Three.js sky: the Lagoon Nebula, built from a Hubble image (NASA, ESA, STScI, CC BY 4.0)
 - Glass-morphism UI design
 - Bandcamp player in the top bar (the release in `src/data/bandcamp.ts`)
 - Blog with Astro content collections, edited with Sveltia CMS at /admin

@@ -1,0 +1,329 @@
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * The live sky. CI draws it in software, so the window is small and the lowest tier is
+ * pinned. These specs look at what reaches the screen: pictures of the page with
+ * everything but the sky hidden.
+ */
+
+test.use({ viewport: { width: 640, height: 400 } });
+
+const SKY = "#sky";
+const CREDIT_LINK = "https://esahubble.org/images/heic1808a/";
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("starfield-quality-preference", "low");
+    localStorage.setItem("cookie_notice_dismissed", "true");
+    // Count drawing contexts, so a restart of the sky cannot go unnoticed
+    const counter = window as unknown as { skyContexts: Set<unknown> };
+    counter.skyContexts = new Set();
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: never[]) {
+      const context = (original as (..._args: never[]) => unknown).apply(this, args);
+      if ((args[0] as unknown) === "webgl2" && context) counter.skyContexts.add(context);
+      return context;
+    } as typeof original;
+  });
+});
+
+const state = (page: Page, value: string) =>
+  expect(page.locator(SKY)).toHaveAttribute("data-state", value, { timeout: 30_000 });
+
+/** Red, green and blue of a small picture of the sky alone, 0 to 255. */
+async function look(page: Page): Promise<number[]> {
+  await page.evaluate(() => {
+    if (document.getElementById("sky-only")) return;
+    const style = document.createElement("style");
+    style.id = "sky-only";
+    style.textContent = "body > *:not(#sky) { visibility: hidden !important }";
+    document.head.append(style);
+  });
+  const png = (await page.screenshot()).toString("base64");
+  await page.evaluate(() => document.getElementById("sky-only")?.remove());
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = new OffscreenCanvas(160, 100);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0, 160, 100);
+    return [...context.getImageData(0, 0, 160, 100).data].filter((_, i) => i % 4 !== 3);
+  }, png);
+}
+
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+const difference = (a: number[], b: number[]) => mean(a.map((v, i) => Math.abs(v - b[i]!)));
+
+/** Past the fade-in, so only the sky's own movement is left. */
+async function settled(page: Page): Promise<void> {
+  await state(page, "live");
+  await expect
+    .poll(() => page.locator(`${SKY} canvas`).evaluate((el) => getComputedStyle(el).opacity))
+    .toBe("1");
+}
+
+test("draws a picture that keeps moving, and Pause and Resume stop and start it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await settled(page);
+  const first = await look(page);
+  expect(mean(first)).toBeGreaterThan(12);
+  expect(Math.max(...first)).toBeGreaterThan(120);
+  await page.waitForTimeout(2500);
+  expect(difference(first, await look(page))).toBeGreaterThan(0.3);
+
+  const toggle = page.locator("[data-cosmos-toggle]");
+  await expect(toggle).toHaveText("Pause sky");
+  await expect(toggle).toHaveAttribute("aria-label", "Pause animated starfield");
+  await toggle.click();
+  await expect(toggle).toHaveText("Resume sky");
+  await expect(toggle).toHaveAttribute("aria-label", "Resume animated starfield");
+  await page.waitForTimeout(300);
+  const held = await look(page);
+  await page.waitForTimeout(2000);
+  expect(difference(held, await look(page))).toBe(0);
+
+  await toggle.click();
+  await expect(toggle).toHaveText("Pause sky");
+  await page.waitForTimeout(250);
+  const resumed = await look(page);
+  expect(difference(held, resumed)).toBeLessThan(3); // carries on from there, no leap
+  await page.waitForTimeout(2500);
+  expect(difference(resumed, await look(page))).toBeGreaterThan(0.3);
+});
+
+test("is still from the start under reduced motion, and pauses if it is turned on later", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await settled(page);
+  const toggle = page.locator("[data-cosmos-toggle]");
+  await expect(toggle).toHaveText("Resume sky");
+  const first = await look(page);
+  expect(mean(first)).toBeGreaterThan(12);
+  await page.waitForTimeout(1500);
+  expect(difference(first, await look(page))).toBe(0);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await toggle.click();
+  await expect(toggle).toHaveText("Pause sky");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(toggle).toHaveText("Resume sky");
+});
+
+test("Shift sky moves the view on without starting over, and wakes a paused sky", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await settled(page);
+  await expect(page.locator("[data-cosmos-label]")).toHaveText("Lagoon Nebula");
+  await page.locator("[data-cosmos-toggle]").click();
+  await page.waitForTimeout(300);
+  const before = await look(page);
+
+  const shift = page.locator("[data-cosmos-shift]");
+  for (let i = 0; i < 5; i++) await shift.click();
+  await expect(page.locator("[data-cosmos-toggle]")).toHaveText("Pause sky");
+  await expect
+    .poll(async () => difference(before, await look(page)), { timeout: 15_000 })
+    .toBeGreaterThan(4);
+  await expect(page.locator("[data-cosmos-label]")).toHaveText("Lagoon Nebula");
+  await state(page, "live");
+  expect(await contexts(page)).toBe(1);
+});
+
+const contexts = (page: Page) =>
+  page.evaluate(() => (window as unknown as { skyContexts: Set<unknown> }).skyContexts.size);
+
+test("one sky lives through navigation, and dims where people read", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  await page.locator("[data-cosmos-toggle]").click();
+  await page.waitForTimeout(300);
+  const home = mean(await look(page));
+  await page.locator(`${SKY} canvas`).evaluate((el) => {
+    (el as HTMLCanvasElement & { mark?: string }).mark = "same";
+  });
+
+  await page.locator('.blog-panel__more a[href="/blog/"]').click();
+  await expect(page).toHaveURL("/blog/");
+  await expect.poll(async () => mean(await look(page))).toBeLessThan(home * 0.85);
+  await page.locator('.blog-list a[href="/blog/hello/"]').click();
+  await expect(page).toHaveURL("/blog/hello/");
+  await page.locator('.blog-nav a[href="/"]').first().click();
+  await expect(page).toHaveURL("/");
+
+  // Still paused, still the same canvas and context, and as bright as before
+  await expect(page.locator("[data-cosmos-toggle]")).toHaveText("Resume sky");
+  await expect(page.locator("canvas")).toHaveCount(1);
+  const mark = await page
+    .locator(`${SKY} canvas`)
+    .evaluate((el) => (el as HTMLCanvasElement & { mark?: string }).mark);
+  expect(mark).toBe("same");
+  expect(await contexts(page)).toBe(1);
+  await expect
+    .poll(async () => Math.abs(mean(await look(page)) - home), { timeout: 10_000 })
+    .toBeLessThan(1);
+
+  // One press is one change: nothing was bound twice on the way
+  await page.locator("[data-cosmos-toggle]").click();
+  await expect(page.locator("[data-cosmos-toggle]")).toHaveText("Pause sky");
+});
+
+test("is as good after ten hours", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await settled(page);
+  await page.evaluate(() => dispatchEvent(new CustomEvent("cosmos:seek", { detail: 36_000 })));
+  await page.waitForTimeout(500);
+  const later = await look(page);
+  expect(mean(later)).toBeGreaterThan(12);
+  expect(Math.max(...later)).toBeGreaterThan(120);
+});
+
+test.describe("when it cannot be drawn", () => {
+  const expectStill = async (page: Page) => {
+    await state(page, "still");
+    const background = await page
+      .locator(SKY)
+      .evaluate((el) => getComputedStyle(el).backgroundImage);
+    expect(background).toContain("/sky/still");
+    await expect.poll(async () => mean(await look(page)), { timeout: 10_000 }).toBeGreaterThan(12);
+    await expect(page.locator(".artist-stage__name")).toBeVisible();
+    // Nothing to shift or pause
+    await expect(page.locator("[data-cosmos-shift]")).toBeDisabled();
+    await expect(page.locator("[data-cosmos-toggle]")).toBeDisabled();
+  };
+
+  test("a picture that fails to load leaves the still frame", async ({ page }) => {
+    await page.route("**/sky/gas-*", (route) => route.abort());
+    await page.goto("/");
+    await expectStill(page);
+  });
+
+  test("a browser without WebGL2 gets the still frame", async ({ page }) => {
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = (() => null) as never;
+    });
+    await page.goto("/");
+    await expectStill(page);
+  });
+
+  const loseContext = (page: Page) =>
+    page.locator(`${SKY} canvas`).evaluate((el) => {
+      const gl = (el as HTMLCanvasElement).getContext("webgl2")!;
+      const extension = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { restore: () => void }).restore = () => extension.restoreContext();
+      extension.loseContext();
+    });
+  const restoreContext = (page: Page) =>
+    page.evaluate(() => (window as unknown as { restore: () => void }).restore());
+
+  test("reduced motion turned on meanwhile is kept when the sky comes back", async ({ page }) => {
+    await page.goto("/");
+    await settled(page);
+    await loseContext(page);
+    await state(page, "still");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await restoreContext(page);
+    await settled(page);
+    await expect(page.locator("[data-cosmos-toggle]")).toHaveText("Resume sky");
+    const first = await look(page);
+    await page.waitForTimeout(1500);
+    expect(difference(first, await look(page))).toBe(0);
+  });
+
+  test("a lost graphics context shows the still and comes back by itself", async ({ page }) => {
+    await page.goto("/");
+    await settled(page);
+    await loseContext(page);
+    await expectStill(page);
+    await restoreContext(page);
+    await settled(page);
+    const first = await look(page);
+    expect(mean(first)).toBeGreaterThan(12);
+    await page.waitForTimeout(2500);
+    expect(difference(first, await look(page))).toBeGreaterThan(0.3);
+    await expect(page.locator("[data-cosmos-toggle]")).toBeEnabled();
+  });
+});
+
+test.describe("credit", () => {
+  for (const path of ["/", "/blog/", "/blog/hello/", "/no-such-page/"]) {
+    test(`is whole, visible and linked on ${path}`, async ({ page }) => {
+      await page.goto(path);
+      const credit = page.locator(".sky-credit");
+      await expect(credit).toHaveCount(1);
+      await expect(credit).toHaveText(
+        "Sky: “Lagoon Nebula”, NASA, ESA, STScI, CC BY 4.0, recoloured and animated"
+      );
+      await expect(credit).toBeInViewport({ ratio: 1 });
+      const link = credit.locator(`a[href="${CREDIT_LINK}"]`);
+      await expect(link).toHaveText("“Lagoon Nebula”, NASA, ESA, STScI");
+      await expect(
+        credit.locator('a[href="https://creativecommons.org/licenses/by/4.0/"]')
+      ).toHaveText("CC BY 4.0");
+    });
+  }
+
+  test("link opens the image's page, by mouse and by keyboard", async ({ page, context }) => {
+    await context.route("https://esahubble.org/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Lagoon Nebula</title>" })
+    );
+    await page.goto("/");
+    const link = page.locator(`.sky-credit a[href="${CREDIT_LINK}"]`);
+    const [byMouse] = await Promise.all([context.waitForEvent("page"), link.click()]);
+    expect(byMouse.url()).toBe(CREDIT_LINK);
+    await byMouse.close();
+
+    // Reachable with the Tab key alone
+    await page.locator("footer nav a").last().focus();
+    await page.keyboard.press("Tab");
+    await expect(link).toBeFocused();
+    const [byKey] = await Promise.all([context.waitForEvent("page"), page.keyboard.press("Enter")]);
+    expect(byKey.url()).toBe(CREDIT_LINK);
+  });
+
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [844, 390],
+    [768, 1024],
+    [1100, 700],
+    [1440, 900],
+  ] as const) {
+    test(`stays clear of its neighbours at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => localStorage.removeItem("cookie_notice_dismissed"));
+      await page.goto("/");
+      await expect(page.locator("#cookie-message")).toBeVisible();
+      await page.evaluate(() => {
+        document.getElementById("motion-prompt")!.style.opacity = "1";
+        document.getElementById("motion-prompt")!.style.display = "flex";
+      });
+      const clear = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const credit = box(".sky-credit");
+        const apart = (other: DOMRect) =>
+          other.bottom <= credit.top + 0.5 ||
+          other.top >= credit.bottom - 0.5 ||
+          other.right <= credit.left + 0.5 ||
+          other.left >= credit.right - 0.5;
+        const target = document.querySelector(".sky-credit a")!;
+        const area = getComputedStyle(target, "::after");
+        return {
+          icons: apart(box("footer nav")),
+          cookies: apart(box("#cookie-message")),
+          motion: apart(box("#motion-prompt")),
+          inside: credit.left >= 0 && credit.right <= innerWidth && credit.bottom <= innerHeight,
+          tapHeight: parseFloat(area.height),
+        };
+      });
+      expect(clear).toMatchObject({ icons: true, cookies: true, motion: true, inside: true });
+      expect(clear.tapHeight).toBeGreaterThanOrEqual(40);
+    });
+  }
+});

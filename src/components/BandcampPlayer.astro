@@ -361,7 +361,7 @@ const nativeLabel = `Site player: ${artistName}`;
 
   /* Staying a hair under 1 keeps Chromium's compositor on the blended render
      pass instead of the direct-overlay OOPIF path, which can punch a Y-flipped
-     transparent cutout over the underlying WebGL starfield canvas. */
+     transparent cutout over the live sky canvas. */
   .bc-player.is-loaded .bc-player__embed {
     opacity: 0.996;
   }

@@ -59,16 +59,18 @@ function initGlassGlint(): void {
 }
 
 // =============================================
-// Sky Instrument Controls (Morph & Pause)
+// Sky console (Shift & Pause)
 // =============================================
 
 interface CosmosStateDetail {
   formation?: string;
   paused?: boolean;
+  /** False while the sky is only a still picture, with nothing to shift or pause */
+  available?: boolean;
 }
 
 let lastCosmosState: CosmosStateDetail = {
-  formation: "Spiral Arm",
+  formation: "Lagoon Nebula",
   paused: false,
 };
 let cosmosListenerBound = false;
@@ -89,6 +91,14 @@ function renderCosmosControls(state: CosmosStateDetail): void {
         state.paused ? "Resume animated starfield" : "Pause animated starfield"
       );
     });
+  }
+  if (typeof state.available === "boolean") {
+    lastCosmosState.available = state.available;
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-cosmos-shift], [data-cosmos-toggle]")
+      .forEach((btn) => {
+        btn.disabled = !state.available;
+      });
   }
 }
 
