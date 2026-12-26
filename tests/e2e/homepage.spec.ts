@@ -122,6 +122,26 @@ test.describe("the first screen", () => {
     });
   }
 
+  test("the line above the name stays one line in a wider monospace font", async ({ page }) => {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [667, 375],
+      [844, 340],
+      [932, 370],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      // Phones bring their own monospace font. Extra spacing stands in for the widest,
+      // about 0.05em a letter more than the usual 0.6em
+      await page.addStyleTag({
+        content: ".artist-stage__eyebrow { letter-spacing: 0.098em !important }",
+      });
+      const { top, bottom } = await box(page, ".artist-stage__eyebrow");
+      expect(bottom - top, `${width}x${height}`).toBeLessThan(26);
+    }
+  });
+
   test("a long blog title is cut short, not the page made wider", async ({ page }) => {
     for (const [width, height] of [
       [320, 568],

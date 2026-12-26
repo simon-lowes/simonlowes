@@ -672,8 +672,10 @@ const posts = (await getCollection("blog"))
         }
 
         .artist-stage__eyebrow {
-          font-size: min(0.8rem, 3.2vw);
-          letter-spacing: 0.06em;
+          /* One line whichever monospace font the phone has: 41 characters, the widest
+             about 0.65em each and the spacing 0.05em, make 28.7em */
+          font-size: min(0.8rem, calc((100vw - 2 * var(--gutter)) / 28.8));
+          letter-spacing: 0.05em;
         }
 
         /* "Simon Lowes" is 5.3 times as wide as its type size */
@@ -959,7 +961,7 @@ const posts = (await getCollection("blog"))
         .artist-stage__eyebrow {
           grid-area: 2 / 1;
           align-self: end;
-          font-size: min(0.8rem, calc((50vw - var(--gutter) - 1.25rem) / 27.2));
+          font-size: min(0.8rem, calc((50vw - var(--gutter) - 1.25rem) / 28.8));
         }
 
         .artist-stage__name {
