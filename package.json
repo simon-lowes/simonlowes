@@ -52,7 +52,7 @@
     "rolldown": "~1.5.0",
     "simple-icons": "^16.41.0",
     "slate": "^0.147.8",
-    "slate-dom": "^0.147.3",
+    "slate-dom": "^0.148.0",
     "stylelint": "^18.2.0",
     "stylelint-config-standard": "^41.1.0",
     "vitest": "^5.1.1",
