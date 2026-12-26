@@ -58,6 +58,44 @@ test.describe("Homepage", () => {
   });
 });
 
+test("the name starts below the player, whatever the window's shape", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("cookie_notice_dismissed", "true"));
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [844, 390],
+    [932, 430], // a large phone on its side: two columns, taller than the window
+    [956, 440],
+    [1024, 500],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const [player, eyebrow, name] = await Promise.all(
+      ["#bandcamp-player", ".artist-stage__eyebrow", ".artist-stage__name"].map((selector) =>
+        page.locator(selector).evaluate((element) => {
+          // Where it is laid out, not where its entrance animation has got to
+          document.getAnimations().forEach((animation) => animation.finish());
+          const { top, bottom } = element.getBoundingClientRect();
+          return { top, bottom };
+        })
+      )
+    );
+    expect(eyebrow!.top, `${width}x${height}`).toBeGreaterThanOrEqual(player!.bottom);
+    expect(name!.top, `${width}x${height}`).toBeGreaterThan(eyebrow!.top);
+  }
+});
+
+test("each page's stylesheet address changes with its contents", async ({ page }) => {
+  for (const path of ["/", "/blog/", "/blog/hello/", "/no-such-page/"]) {
+    await page.goto(path);
+    await expect(page.locator('head link[href^="/css/style.css"]')).toHaveAttribute(
+      "href",
+      /^\/css\/style\.css\?v=[0-9a-f]{10}$/
+    );
+  }
+});
+
 test.describe("Cookie Notice", () => {
   test("should display cookie notice", async ({ page }) => {
     await page.goto("/");

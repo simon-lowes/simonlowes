@@ -219,6 +219,7 @@ test.describe("text over the sky", () => {
     [390, 844],
     [667, 375], // phones on their side: the text reaches most of the way across
     [844, 390],
+    [932, 430],
     [720, 450], // a laptop at 200% zoom
     [1024, 768],
     [1440, 900],
