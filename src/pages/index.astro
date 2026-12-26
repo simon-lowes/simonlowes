@@ -6,6 +6,7 @@ import BandcampPlayer from "../components/BandcampPlayer.astro";
 import SkyCredit from "../components/SkyCredit.astro";
 import SocialLinks from "../components/SocialLinks.astro";
 import { DEFAULT_SONG, SONGS } from "../data/bandcamp";
+import { stylesheetHref } from "../lib/stylesheet";
 
 const posts = (await getCollection("blog"))
   .filter((p) => !p.data.draft)
@@ -25,7 +26,7 @@ const posts = (await getCollection("blog"))
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" type="text/css" href="/css/style.css" />
+    <link rel="stylesheet" type="text/css" href={stylesheetHref()} />
     <link rel="icon" href="/favicons/fav16.ico" type="image/x-icon" sizes="16x16" />
     <link rel="icon" href="/favicons/fav32.ico" type="image/x-icon" sizes="32x32" />
     <link rel="icon" href="/favicons/fav64.ico" type="image/x-icon" sizes="64x64" />
@@ -101,7 +102,7 @@ const posts = (await getCollection("blog"))
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-start; /* auto margins centre the grid; a tall one keeps its top */
         width: 100%;
         max-width: none;
         padding-top: calc(
@@ -623,10 +624,6 @@ const posts = (await getCollection("blog"))
 
       /* ----- Responsive Stacking (Tablets Portrait & Mobile) ----- */
       @media (width < 860px) {
-        .stage {
-          justify-content: flex-start;
-        }
-
         .stage-grid {
           grid-template-columns: 1fr;
           gap: 1.5rem;
