@@ -5,7 +5,8 @@ import SpaceBackground from "../components/SpaceBackground.astro";
 import BandcampPlayer from "../components/BandcampPlayer.astro";
 import SkyCredit from "../components/SkyCredit.astro";
 import SocialLinks from "../components/SocialLinks.astro";
-import { DEFAULT_SONG, SONGS } from "../data/bandcamp";
+import SongLineup from "../components/SongLineup.astro";
+import { DEFAULT_SONG, LINEUP_SIZE, SONGS } from "../data/bandcamp";
 import { stylesheetHref } from "../lib/stylesheet";
 
 const posts = (await getCollection("blog"))
@@ -199,7 +200,15 @@ const posts = (await getCollection("blog"))
         text-shadow: 0 4px 20px rgb(0 0 0 / 85%);
       }
 
-      /* Selected Discography Index */
+      /* Bandcamp's player cannot be started from outside, so say what to do */
+      .releases-label {
+        margin: 0.35rem 0 -0.6rem;
+        font-size: 0.875rem;
+        color: rgb(var(--color-highlight-rgb) / 90%);
+        text-shadow: 0 2px 12px rgb(var(--color-bg-rgb) / 90%);
+      }
+
+      /* This visit's songs */
       .releases-strip {
         display: flex;
         flex-wrap: wrap;
@@ -213,6 +222,10 @@ const posts = (await getCollection("blog"))
       .releases-strip__item {
         display: inline-flex;
         align-items: center;
+      }
+
+      .releases-strip__item[hidden] {
+        display: none;
       }
 
       /* Each release is a button that loads it into the player bar */
@@ -237,13 +250,6 @@ const posts = (await getCollection("blog"))
           transform 0.25s var(--ease-out-expo);
       }
 
-      .releases-strip__num {
-        font-family: var(--font-mono);
-        font-size: 0.68rem;
-        color: var(--color-accent-light);
-        font-variant-numeric: tabular-nums;
-      }
-
       .releases-strip__pick:hover {
         color: rgb(var(--color-highlight-rgb));
         border-bottom-color: var(--color-accent);
@@ -256,13 +262,18 @@ const posts = (await getCollection("blog"))
         border-radius: 3px;
       }
 
-      /* The one in the player: its number becomes a play mark of the same
-         width and the underline doubles, so it never relies on colour alone
-         and nothing in the row moves */
+      /* A play mark on every song: an outline, filled for the one in the player, whose
+         underline doubles too, so it never relies on colour alone and nothing moves */
       .releases-strip__mark {
-        display: none;
-        width: 2ch;
+        flex: none;
+        align-self: center;
+        width: 0.62rem;
         height: 0.62rem;
+        overflow: visible;
+        fill: none;
+        stroke: var(--color-accent-light);
+        stroke-width: 1.2;
+        stroke-linejoin: round;
       }
 
       .releases-strip__pick[aria-current="true"] {
@@ -272,11 +283,7 @@ const posts = (await getCollection("blog"))
       }
 
       .releases-strip__pick[aria-current="true"] .releases-strip__mark {
-        display: block;
-      }
-
-      .releases-strip__pick[aria-current="true"] .releases-strip__digits {
-        display: none;
+        fill: var(--color-accent-light);
       }
 
       /* Live sky console: speed the sky on to a new view, or pause it (WCAG 2.2.2) */
@@ -508,105 +515,58 @@ const posts = (await getCollection("blog"))
         border-radius: 3px;
       }
 
-      /* ----- Cookie notice: compact optical glass card, tucked cleanly in bottom-left ----- */
+      /* ----- Cookie notice: one slim line over the platform links, in the space under the page ----- */
       #cookie-message {
         position: fixed;
-        bottom: calc(var(--edge-gap) + env(safe-area-inset-bottom));
-        left: calc(var(--edge-gap) + env(safe-area-inset-left));
+        bottom: calc(var(--footer-h, 60px) + 0.25rem);
+        left: calc((100% - var(--page-w)) / 2);
         display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        max-width: 19.5rem;
-        padding: 0.85rem 1rem;
-        background: linear-gradient(
-          180deg var(--in-oklab),
-          rgb(18 20 32 / 90%) 0%,
-          rgb(9 10 18 / 94%) 100%
-        );
+        max-width: var(--page-w);
+        padding: 0.45rem 0.5rem 0.45rem 1rem;
+        background: var(--color-bar);
         border: 1px solid var(--color-glass-border);
-        border-radius: 14px;
-        box-shadow:
-          0 16px 40px rgb(0 0 0 / 55%),
-          inset 0 1px 0 var(--color-glass-rim);
+        border-radius: 12px;
         color: var(--color-text-primary);
         font-family: var(--font-sans);
         font-size: 0.8125rem;
-        line-height: 1.45;
-        z-index: 999;
-      }
-
-      @media (width < 1100px) {
-        #cookie-message {
-          bottom: calc(var(--edge-gap) * 1.5 + var(--footer-h, 60px) + env(safe-area-inset-bottom));
-        }
+        line-height: 1.4;
+        z-index: 101;
       }
 
       #cookie-message[hidden] {
         display: none;
       }
 
-      #cookie-message .cookie-mark {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        width: 30px;
-        height: 30px;
-        color: var(--color-accent);
-        background: rgb(var(--color-accent-rgb) / 14%);
-        border: 1px solid rgb(var(--color-accent-rgb) / 26%);
-        border-radius: 50%;
-      }
-
-      #cookie-message .cookie-mark svg {
-        width: 15px;
-        height: 15px;
-      }
-
       #cookie-message .cookie-body {
         display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
-        min-width: 0;
-      }
-
-      #cookie-message .cookie-title {
-        margin: 0;
-        font-size: 0.85rem;
-        font-weight: 650;
-        letter-spacing: 0.01em;
-        color: #fff;
+        align-items: center;
+        gap: 1.25rem;
       }
 
       #cookie-message p {
+        flex: 1;
         margin: 0;
         color: var(--color-text-secondary);
+        text-wrap: pretty;
       }
 
-      #cookie-message .cookie-actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: 0.5rem;
-      }
-
+      /* Quiet: the page's one bright thing is the artist's name */
       #cookie-message button.cookie-dismiss {
-        padding: 0.35rem 0.9rem;
+        min-width: 56px;
+        min-height: 34px;
+        padding: 0 0.9rem;
         font: inherit;
-        font-size: 0.8125rem;
         font-weight: 600;
-        color: var(--color-bg-primary);
-        background: var(--color-accent);
-        border: 0;
+        color: #fff;
+        background: none;
+        border: 1px solid rgb(var(--color-highlight-rgb) / 34%);
         border-radius: 999px;
         cursor: pointer;
-        transition:
-          background 0.15s ease,
-          box-shadow 0.2s ease;
+        transition: border-color 0.15s ease;
       }
 
       #cookie-message button.cookie-dismiss:hover {
-        background: #5ce3ff;
-        box-shadow: 0 0 18px rgb(var(--color-accent-rgb) / 45%);
+        border-color: rgb(var(--color-highlight-rgb) / 70%);
       }
 
       #cookie-message button.cookie-dismiss:focus-visible,
@@ -616,7 +576,6 @@ const posts = (await getCollection("blog"))
       }
 
       @supports not (backdrop-filter: blur(22px)) {
-        #cookie-message,
         .sky-console {
           background: rgb(var(--color-bg-rgb) / 94%);
         }
@@ -625,7 +584,6 @@ const posts = (await getCollection("blog"))
       /* ----- Compact shell (see style.css): the first screen is a poster -----
          Open sky takes whatever height is spare; the name fills the width under it,
          then the songs, the blog, the links and the credit. */
-      .releases-label,
       .blog-panel__compact {
         display: none;
       }
@@ -694,10 +652,7 @@ const posts = (await getCollection("blog"))
         }
 
         .releases-label {
-          display: block;
           margin: 1.4rem 0 0;
-          font-size: 0.875rem;
-          color: rgb(var(--color-highlight-rgb) / 90%);
         }
 
         .releases-strip {
@@ -724,10 +679,9 @@ const posts = (await getCollection("blog"))
           padding: 1px 0 0;
         }
 
-        .releases-strip__num {
-          flex: none;
-          white-space: nowrap;
-          font-size: 0.75rem;
+        .releases-strip__mark {
+          width: 0.75rem;
+          height: 0.75rem;
         }
 
         .releases-strip__pick:hover {
@@ -864,33 +818,17 @@ const posts = (await getCollection("blog"))
           box-shadow: none;
         }
 
-        #cookie-message .cookie-mark,
-        #cookie-message .cookie-title {
-          display: none;
-        }
-
         #cookie-message .cookie-body {
           flex: 1;
-          flex-direction: row;
-          align-items: center;
           gap: 1rem;
         }
 
         #cookie-message p {
-          flex: 1;
           line-height: 1.35;
-          text-wrap: pretty;
         }
 
-        /* Quiet: the page's one bright thing is the artist's name */
-        #cookie-message button.cookie-dismiss,
-        #cookie-message button.cookie-dismiss:hover {
-          min-width: 56px;
+        #cookie-message button.cookie-dismiss {
           min-height: 44px;
-          color: #fff;
-          background: none;
-          border: 1px solid rgb(var(--color-highlight-rgb) / 34%);
-          box-shadow: none;
         }
       }
 
@@ -1079,27 +1017,11 @@ const posts = (await getCollection("blog"))
     <a class="skip-link" href="#main-content">
       Skip to main content
     </a>
+    <SongLineup />
     <!-- The live sky -->
     <SpaceBackground />
     <div id="cookie-message" role="status" aria-live="polite" aria-label="Cookie notice" hidden>
-      <span class="cookie-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <circle
-            cx="12"
-            cy="12"
-            r="10"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          ></circle>
-          <circle cx="8" cy="9" r="1.5"></circle>
-          <circle cx="15" cy="8" r="1.2"></circle>
-          <circle cx="10" cy="14" r="1.3"></circle>
-          <circle cx="16" cy="14" r="1"></circle>
-        </svg>
-      </span>
       <div class="cookie-body">
-        <p class="cookie-title">No cookies from us</p>
         <p>
           This site sets no cookies and runs no analytics. The music player is embedded from
           Bandcamp, which may set its own cookies when it loads.
@@ -1125,30 +1047,31 @@ const posts = (await getCollection("blog"))
           <p class="artist-stage__tagline">
             Melodic, guitar-driven songs written in the space after midnight.
           </p>
-          <p class="releases-label" aria-hidden="true">
-            Choose a song to play
-          </p>
-          <ul class="releases-strip" aria-label="Releases to load in the player">
+          <p class="releases-label">Choose a song, then press play in the player</p>
+          <ul class="releases-strip" aria-label="Songs to load in the player" data-lineup>
             {SONGS.map((song, idx) => (
-              <li class="releases-strip__item">
+              <li
+                class="releases-strip__item"
+                data-lineup-song={song.slug}
+                hidden={idx >= LINEUP_SIZE}
+              >
                 <button
                   type="button"
-                  id={`release-${idx + 1}`}
                   class="releases-strip__pick"
                   data-song-pick={song.slug}
                   aria-current={song.slug === DEFAULT_SONG.slug ? "true" : undefined}
                 >
-                  <span class="releases-strip__num" aria-hidden="true">
-                    <span class="releases-strip__digits">{String(idx + 1).padStart(2, "0")}</span>
-                    <svg class="releases-strip__mark" viewBox="0 0 10 10">
-                      <path d="M1 0v10l8.5-5z" fill="currentColor" />
-                    </svg>
-                  </span>
+                  <svg class="releases-strip__mark" viewBox="0 0 10 10" aria-hidden="true">
+                    <path d="M1 0v10l8.5-5z" />
+                  </svg>
                   <span>{song.title}</span>
                 </button>
               </li>
             ))}
           </ul>
+          <script is:inline>
+            window.showSongLineup?.();
+          </script>
           <div class="sky-console" role="group" aria-label="Sky controls">
             <span class="sky-console__status">
               <span>Sky</span>
@@ -1307,7 +1230,10 @@ const posts = (await getCollection("blog"))
         if (slug) requestSong(slug);
       });
       document.addEventListener(SONG_CHANGE, showCurrentSong);
-      document.addEventListener("astro:after-swap", showCurrentSong);
+      document.addEventListener("astro:after-swap", () => {
+        window.showSongLineup?.();
+        showCurrentSong();
+      });
       document.addEventListener("astro:page-load", showCurrentSong);
     </script>
     <script>

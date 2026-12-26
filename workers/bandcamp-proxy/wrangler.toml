@@ -10,10 +10,10 @@ routes = [
 # Origins allowed to call /health and to frame the player
 ALLOWED_ORIGINS = "https://simonlowes.com,https://www.simonlowes.com,https://simonlowes.simonlowes.cloud"
 # Comma-separated Bandcamp release IDs (album=<id> or track=<id>) allowed on /EmbeddedPlayer/*:
-# Slow Motion, Slowburner, False Light, Stolen Moment. Keep in step with SONGS in src/data/bandcamp.ts
-ALLOWED_RELEASES = "album=2665327263,album=3460261596,track=2447536455,track=4001203602"
+# every song in SONGS in src/data/bandcamp.ts, in the same order
+ALLOWED_RELEASES = "track=1751442335,track=1822760554,track=502144356,track=4001203602,track=3343710794,track=2447536455,track=795372633,track=786727119,track=2244630132,track=2955253136,track=1645855260,track=3451644367,track=742524611,track=2944053869"
 # The release the health check loads
-HEALTH_PATH = "/EmbeddedPlayer/album=2665327263/size=small/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/"
+HEALTH_PATH = "/EmbeddedPlayer/track=1751442335/size=small/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/"
 # Where the egress helper (egress/) runs; empty means fetch Bandcamp directly,
 # which Bandcamp's bot protection challenges from Cloudflare's network. The
 # deploy workflow sets it from the RELAY_EGRESS_URL repository variable, and

@@ -4,6 +4,7 @@ import SpaceBackground from "../components/SpaceBackground.astro";
 import BandcampPlayer from "../components/BandcampPlayer.astro";
 import SkyCredit from "../components/SkyCredit.astro";
 import SocialLinks from "../components/SocialLinks.astro";
+import SongLineup from "../components/SongLineup.astro";
 import { stylesheetHref } from "../lib/stylesheet";
 
 interface Props {
@@ -197,6 +198,7 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
     <a class="skip-link" href="#main-content">
       Skip to main content
     </a>
+    <SongLineup />
     <SpaceBackground />
 
     <main class="blog-content-wrapper" id="main-content">

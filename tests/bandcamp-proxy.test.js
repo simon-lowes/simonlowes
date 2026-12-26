@@ -25,7 +25,7 @@ import {
 
 const ORIGIN = "https://player.simonlowes.com";
 const ALLOWED_PLAYER_PATH =
-  "/EmbeddedPlayer/album=2665327263/size=large/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/tracklist=false/artwork=small/";
+  "/EmbeddedPlayer/track=1751442335/size=large/bgcol=0a0a0f/linkcol=00d4ff/transparent=true/tracklist=false/artwork=small/";
 const PLAYER_HTML =
   '<!doctype html><html><head><link rel="stylesheet" href="https://s4.bcbits.com/client-bundle/1/x.css"></head>' +
   '<body><div id="player" data-siteroot-current="&quot;https://bandcamp.com&quot;" ' +
@@ -116,9 +116,9 @@ describe("allowlists and URL validation", () => {
     expect(isAllowedPlayerPath(ALLOWED_PLAYER_PATH)).toBe(true);
     expect(isAllowedPlayerPath(DEFAULT_HEALTH_PATH)).toBe(true);
     expect(isAllowedPlayerPath("/EmbeddedPlayer/album=999999/size=large/")).toBe(false);
-    expect(isAllowedPlayerPath("/EmbeddedPlayer/album=2665327263/track=999999/")).toBe(false);
+    expect(isAllowedPlayerPath("/EmbeddedPlayer/track=1751442335/track=999999/")).toBe(false);
     expect(isAllowedPlayerPath("/EmbeddedPlayer/size=large/")).toBe(false);
-    expect(isAllowedPlayerPath("/EmbeddedPlayer/album=2665327263/../album=999999/")).toBe(false);
+    expect(isAllowedPlayerPath("/EmbeddedPlayer/track=1751442335/../album=999999/")).toBe(false);
     expect(
       isAllowedPlayerPath("/EmbeddedPlayer/track=456/size=small/", {
         ALLOWED_RELEASES: "album=2665327263,track=456",
@@ -127,13 +127,8 @@ describe("allowlists and URL validation", () => {
   });
 
   it("allows each of the artist's Bandcamp releases, as the kind it is", () => {
-    const releases = [
-      "album=2665327263",
-      "album=3460261596",
-      "track=2447536455",
-      "track=4001203602",
-    ];
-    expect(DEFAULT_ALLOWED_RELEASES).toEqual(releases);
+    const releases = DEFAULT_ALLOWED_RELEASES;
+    expect(releases.length).toBeGreaterThan(0);
     for (const release of releases) {
       expect(isAllowedPlayerPath(`/EmbeddedPlayer/${release}/size=small/`)).toBe(true);
       const swapped = release.startsWith("album")

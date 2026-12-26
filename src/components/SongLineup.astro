@@ -1,0 +1,60 @@
+---
+/**
+ * SongLineup: draws the songs this visit offers, before anything is painted. Goes at the
+ * top of the body, above the homepage's list and the player, which both read
+ * `window.songLineup`. It lasts as long as the visit (in-site navigation keeps the
+ * window), so the list and the player agree; a reload or a new visit draws again, and
+ * never a song from the time before.
+ */
+import { LINEUP_SIZE, SONGS } from "../data/bandcamp";
+
+const songs = SONGS.map(({ slug, title, release }) => ({ slug, title, url: release.url }));
+---
+
+<script is:inline define:vars={{ songs, size: LINEUP_SIZE }}>
+  window.songLineup ??= (() => {
+    const KEY = "song-lineup";
+    let last = [];
+    try {
+      last = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    } catch {
+      // No storage, or not ours: any songs will do
+    }
+    const fresh = songs.filter((song) => !last.includes(song.slug));
+    const pool = fresh.length >= size ? fresh : songs.slice();
+    const drawn = [];
+    while (drawn.length < size && pool.length > 0) {
+      drawn.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
+    }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(drawn.map((song) => song.slug)));
+    } catch {
+      // Drawn all the same
+    }
+    return drawn;
+  })();
+
+  window.showSongLineup ??= () => {
+    const lineup = window.songLineup;
+    const list = document.querySelector("[data-lineup]");
+    if (list && lineup.length > 0) {
+      const items = [...list.querySelectorAll("[data-lineup-song]")];
+      for (const item of items) item.hidden = true;
+      for (const { slug } of lineup) {
+        const item = items.find((candidate) => candidate.dataset.lineupSong === slug);
+        if (!item) continue;
+        item.hidden = false;
+        list.append(item);
+      }
+    }
+    // The player opens with the first of them. Its script reads this when it starts.
+    const player = document.getElementById("bandcamp-player");
+    const first = lineup[0];
+    if (player && first && !player.dataset.lineup) {
+      player.dataset.lineup = "drawn"; // once: after that the visitor chooses
+      player.dataset.song = first.slug;
+      player.querySelector(".bc-player__facade").href = first.url;
+      player.querySelector(".bc-player__facade .bc-player__title").textContent = first.title;
+    }
+  };
+</script>

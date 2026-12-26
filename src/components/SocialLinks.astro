@@ -5,7 +5,8 @@
  * Icons are inlined as SVG from the simple-icons package at build time, so
  * nothing is fetched from a third-party icon CDN at runtime: content blockers,
  * Pi-hole and strict browsers used to leave this row as six broken images.
- * Each link hovers to its brand colour via currentColor.
+ * Each link hovers to its brand colour via currentColor. On desktop the name stands
+ * beside the icon; on the compact shell there is room for the icons alone.
  */
 import {
   siApplemusic,
@@ -73,13 +74,13 @@ const platforms: Platform[] = [
           rel="noopener noreferrer"
           aria-label={`${p.label} (opens in new tab)`}
           data-social={p.id}
-          data-label={p.icon.title}
           style={`--brand: #${p.icon.hex}`}
         >
           <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true">
             <title>{p.icon.title}</title>
             <path d={p.icon.path} fill="currentColor" />
           </svg>
+          <span class="social-name">{p.icon.title}</span>
         </a>
       </li>
     ))}

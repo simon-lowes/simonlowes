@@ -172,6 +172,10 @@ const nativeLabel = `Site player: ${artistName}`;
   <!-- Says once, politely, that the bar now holds another song -->
   <span class="sr-only" role="status" data-player-announce></span>
 </div>
+<!-- Before it paints: open with this visit's first song (SongLineup.astro) -->
+<script is:inline>
+  window.showSongLineup?.();
+</script>
 
 <style>
   .sr-only {
@@ -738,9 +742,11 @@ const nativeLabel = `Site player: ${artistName}`;
    * Bandcamp's player is HTML from bandcamp.com whose script, styles and
    * artwork come from its CDN, bcbits.com. Blockers and DNS filters often
    * allow the first and block the second, which leaves a blank iframe that
-   * still fires `load`. Both must answer before the embed is even requested.
+   * still fires `load`. All must answer before the embed is even requested.
    */
   const BCBITS_PROBE = "https://s4.bcbits.com/img/bclogo.png";
+  /** Where the audio itself comes from. Blocked alone, it leaves a perfect player that is silent. */
+  const STREAM_PROBE = "https://t4.bcbits.com/";
   /**
    * How long the embed gets, after its HTML has loaded, to report ready
    * before the fallback is shown. The embed keeps loading behind the
@@ -1246,9 +1252,9 @@ const nativeLabel = `Site player: ${artistName}`;
         return;
       }
       const moot = (): boolean => mine !== check || !root.isConnected;
-      // Bandcamp's page and its CDN must both answer; a blocked CDN leaves a
-      // blank player that still fires `load`.
-      Promise.all([probe(src), probe(BCBITS_PROBE)])
+      // Bandcamp's page, its CDN and its audio host must all answer; a blocked CDN
+      // leaves a blank player that still fires `load`, blocked audio a silent one.
+      Promise.all([probe(src), probe(BCBITS_PROBE), probe(STREAM_PROBE)])
         .then(() => {
           if (!moot()) setSrc("bandcamp");
         })
@@ -1299,6 +1305,9 @@ const nativeLabel = `Site player: ${artistName}`;
     document.addEventListener("astro:after-swap", onAfterSwap);
     document.addEventListener(SONG_REQUEST, onRequest);
     wide.addEventListener("change", load);
+    // The bar opens with this visit's first song, not the one in the HTML
+    describeSong();
+    setLabel();
     load();
   }
 

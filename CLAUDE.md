@@ -34,6 +34,7 @@ Official website for Simon Lowes, an alternative rock musician, singer-songwrite
 ## Site Features
 
 - Live photographic sky: the Lagoon Nebula, built from a Hubble image and moving in real time (see "The sky" below), credited in the footer of every page
+- Four songs on the homepage, drawn at random on every visit
 - Glass-morphism UI design with cyan accent (#00d4ff)
 - Bandcamp player in the top glass bar (see "Bandcamp Player" below)
 - Blog using Astro content collections
@@ -92,7 +93,7 @@ Husky runs `lint-staged` on every commit. lint-staged config (from package.json)
 
 ```
 src/
-  components/       # Astro components (SpaceBackground, SkyCredit, MotionPermissionPrompt, BandcampPlayer, SocialLinks)
+  components/       # Astro components (SpaceBackground, SkyCredit, MotionPermissionPrompt, BandcampPlayer, SongLineup, SocialLinks)
   components/post/  # Building blocks for designed MDX posts (Lead, Callout, Reveal, Figure, Track, Embed)
   data/             # Site data (bandcamp.ts: the songs and the relay; tracks.ts: self-hosted files)
   lib/              # song-picker.ts: the events between the homepage song list and the player
@@ -123,7 +124,7 @@ The earlier second token set (`src/styles/space-theme.css`, never loaded) and th
 
 ## Phones and tablets: the compact shell
 
-Windows under 860px wide or 500px tall get the compact shell (December 2026, after Simon called the old mobile design awful); everything larger keeps the desktop design. The media query `(width < 860px), (height < 500px)` is repeated where a comment at its block in `style.css` says; change them all together.
+Windows under 860px wide or 500px tall get the compact shell (December 2026, after Simon called the old mobile design awful); everything larger gets the desktop design. The media query `(width < 860px), (height < 500px)` is repeated where a comment at its block in `style.css` says; change them all together.
 
 - **The page scrolls normally.** Only the player is fixed: a full-width bar along the bottom, `--bar-h` tall. Nothing else may float over the page: the footer is in the flow, and the cookie notice and tilt prompt stand in the page at the top (on the homepage they take open sky, so nothing moves).
 - **No glass cards.** Type and hairlines on the sky, over `--scrim`, which travels with the text. `.cosmic-glass` is switched off for the whole shell in `style.css` (the build drops half of a component's own `backdrop-filter: none`).
@@ -132,15 +133,21 @@ Windows under 860px wide or 500px tall get the compact shell (December 2026, aft
 - **Full-width bars are never quite solid** (`--color-bar`, 99%): Chromium skips what a solid strip hides of the sky's canvas, but at the opposite edge, and leaves a black band. `tests/e2e/sky.spec.ts` looks for it.
 - Titles and text sizes vary: long blog titles are cut with an ellipsis, and much larger text must wrap, not run off the side (both tested).
 
+## The desktop footer
+
+No box (December 2026, after Simon said the old pill of icons sucked): the platform links carry their names, stand on the page's own left edge (`--page-w`) over a gradient scrim, and the sky credit sits opposite, or under them below 1120px. The cookie notice is one slim line above the links, so that it never covers the songs.
+
 ## Bandcamp Player
 
-`src/components/BandcampPlayer.astro` is the site player: a fixed bar on the homepage and every blog page (at the top on desktop, along the bottom on the compact shell) holds Bandcamp's embedded player for one song from `src/data/bandcamp.ts` (how to find a release ID is in that file), Slow Motion until the visitor picks another. Computers, and touch screens at least 860px both ways, get the 120px size with artwork; phones and tablets the 42px strip whichever way up they are, so turning one never reloads a playing song. The same media query chooses in CSS and script. On desktop the bar is only as wide as Bandcamp's player, which stops at 700px. The bar is `transition:persist`ed so playback survives in-site navigation.
+`src/components/BandcampPlayer.astro` is the site player: a fixed bar on the homepage and every blog page (at the top on desktop, along the bottom on the compact shell) holds Bandcamp's embedded player for one song from `src/data/bandcamp.ts` (how to find a release ID is in that file): the first of the visit's four until the visitor picks another. Computers, and touch screens at least 860px both ways, get the 120px size with artwork; phones and tablets the 42px strip whichever way up they are, so turning one never reloads a playing song. The same media query chooses in CSS and script. On desktop the bar is only as wide as Bandcamp's player, which stops at 700px. The bar is `transition:persist`ed so playback survives in-site navigation.
+
+**The line-up.** `SONGS` is every song of Simon's own on Bandcamp: tracks only, never an album title (Slowburner is an album, not a song). `SongLineup.astro` draws `LINEUP_SIZE` (4) of them in the browser on every page load, never one that the previous load showed, and keeps them while the visitor moves around the site. Tests pin the draw by setting `window.songLineup` first.
 
 **Picking a song.** `SONGS` in `src/data/bandcamp.ts` drives both the homepage strip (buttons, never links to Bandcamp) and the player. The strip and the bar talk only through `src/lib/song-picker.ts`: the strip requests a slug, the bar writes the song it holds to its own `data-song`, which survives view transitions, and the strip marks it with `aria-current`. Every load uses a fresh iframe, so the old song's audio and late messages go with it and Back does not step through picks; a counter that every pick, size switch, load and ready message moves on discards stale probes and relay checks. Bandcamp's embed has no autoplay and takes no commands, so a picked song loads ready to play. It always takes the bar, even from playing native audio, and if neither Bandcamp nor the relay can play it the facade links to that song rather than playing a different one. A new Bandcamp song must also go in the relay's allowlist (`ALLOWED_RELEASES` in `workers/bandcamp-proxy/wrangler.toml` and `DEFAULT_ALLOWED_RELEASES` in its `src/index.js`); a unit test fails if they differ.
 
 Bandcamp's player is HTML from bandcamp.com whose script, styles, artwork and audio come from `*.bcbits.com`; content blockers, Pi-hole lists and strict browsers sometimes allow the first and block the second, which leaves an empty iframe that still fires `load`. So the bar proves the player before showing it, in this order:
 
-1. **Bandcamp's own embed.** Both bandcamp.com and s4.bcbits.com are probed (HEAD, no-cors), and the facade is hidden only when the player posts its `playerinited` message (origin- and source-checked). A slow embed is never lost: after a 10 s grace the next stage shows while the iframe keeps loading, and Bandcamp takes the bar back once ready if nothing is playing.
+1. **Bandcamp's own embed.** bandcamp.com, s4.bcbits.com and t4.bcbits.com (the audio: with only that blocked, the player looks fine and stays silent) are probed (HEAD, no-cors), and the facade is hidden only when the player posts its `playerinited` message (origin- and source-checked). A slow embed is never lost: after a 10 s grace the next stage shows while the iframe keeps loading, and Bandcamp takes the bar back once ready if nothing is playing.
 2. **The first-party relay** at `player.simonlowes.com` (`workers/bandcamp-proxy`, a Cloudflare Worker): the same player served through the site's own host, so a blocked CDN does not matter. Used only if its `/health` says Bandcamp is answering it with a real player (Bandcamp's bot protection can challenge the relay at any time). Deployed by `.github/workflows/deploy-bandcamp-proxy.yml` on merges that touch the worker, or by hand from the Actions tab; it needs the `CLOUDFLARE_API_TOKEN` repository secret (how to make it is in the worker's README, with the checks). Bandcamp's bot protection challenges every request from Cloudflare's own network, so the Worker fetches Bandcamp through the egress helper in `workers/bandcamp-proxy/egress` (a Node container on the Dokploy VPS, reached with a shared token; set-up in the README, `RELAY_EGRESS_URL` variable and `RELAY_EGRESS_TOKEN` secret in GitHub); without it `/health` reports `challenge` and the site uses the native fallback; `BANDCAMP_PROXY_ORIGIN` in `src/data/bandcamp.ts` names it, empty disables it.
 3. **The native fallback** (page load only, when nobody has picked a song): a glass player streaming the self-hosted files in `src/data/tracks.ts` (currently the archived "Never There" excerpt, a placeholder: the released tracks are not self-hosted). With no tracks listed the facade stays, linking to Bandcamp.
 
@@ -178,7 +185,7 @@ The background on every page is one live, photographic sky (December 2026; it re
 - **Quality tiers** (`src/scripts/quality.ts`): LOW / MEDIUM / HIGH / ULTRA set the gas scale and pixel caps, eddies, filaments and star count. The GPU-name match is only the starting guess; a frame-time probe drops a tier after two slow 60-frame windows in a row (and never climbs back to it) and climbs one after three with headroom. It leaves the longest tenth of each window out and starts afresh after a page change or a hidden tab, so a hitch costs nothing. Phones are capped at MEDIUM. Unknown desktops start at HIGH. A change of tier fades from the old picture to the new. A visitor can pin a tier with the `starfield-quality-preference` localStorage key.
 - **Fallback.** `#sky[data-state]` is `loading`, `live` or `still`. Without WebGL2 or half-float buffers, after a failed download, or while the graphics context is lost, it is `still` and CSS shows `public/sky/still.webp` (on portrait windows `still-poster.webp` under 860 px and `still-phone.webp` above, on landscape ones under 860 px `still-phone-wide.webp`). They are WebP because a browser without AVIF needs them. A failed download is tried again after five seconds, when the network returns and at each page change; if only the large set fails the small one is used. If the script itself never arrives, a CSS animation shows the still after eight seconds. Redraw all four with `node scripts/bake-sky-still.mjs` after changing the look.
 - **Pictures** (`public/sky/`): phones and small windows load the small set (`gas-2048`, `ridge-1024`, `veil-512`), HIGH and ULTRA in larger windows the large one. The names carry no hash, so give a changed picture a new name.
-- **Credit.** ESA/Hubble's terms (https://esahubble.org/copyright/, CC BY 4.0) require the full credit, unaltered, visible, linked, on every page that shows the sky: `SkyCredit.astro`, inside the footer dock on all three page shells. Never hide, shorten or move it. Every picture was made from heic1808a, whose whole credit is "NASA, ESA, STScI"; one from anywhere else needs its own credit there.
+- **Credit.** ESA/Hubble's terms (https://esahubble.org/copyright/, CC BY 4.0) require the full credit, unaltered, visible, linked, on every page that shows the sky: `SkyCredit.astro`, inside the footer dock on all three page shells. It shows in full for ten seconds in which it can really be read, or until its × is pressed, then folds to a "Sky credit" button that brings it back (Simon's request). ESA/Hubble's terms say that the credit must not be hidden, so never remove that button, and never shorten or move the credit; without scripts it stays open. Every picture was made from heic1808a, whose whole credit is "NASA, ESA, STScI"; one from anywhere else needs its own credit there.
 
 To eyeball a tier in a headless run, set the localStorage key before load and wait for `data-state="live"`; SwiftShader is classed LOW by name, so the override is needed.
 

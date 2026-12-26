@@ -71,6 +71,11 @@
   /* Unified width system: content multiplier (decimal) and horizontal inset */
   --content-w: 1;
   --h-inset: 2rem;
+  /* The page's own column, for what is fixed to the window but lines up with it */
+  --page-w: min(
+    calc((100% - var(--h-inset)) * var(--content-w)),
+    calc((1200px - var(--h-inset)) * var(--content-w))
+  );
 
   /* Colour scheme - Cosmic theme. The single source of truth for colour:
      components use these tokens, never literals. The *-rgb triples feed
@@ -94,6 +99,9 @@
   --color-starlight-rgb: 255 244 224;
   --color-starlight: #fff4e0;
   --color-border: rgb(var(--color-accent-rgb) / 14%);
+  /* Full-width bars and notices. Never quite solid: Chromium skips what a solid strip
+     hides of the sky's canvas, but at the opposite edge, and leaves a black band there. */
+  --color-bar: rgb(18 19 27 / 99%);
   --color-interactive-bg: rgb(var(--color-accent-rgb) / 14%);
   --color-interactive-bg-hover: rgb(var(--color-accent-rgb) / 24%);
 
@@ -346,60 +354,90 @@ body {
   width: 100%;
 }
 
-/* ----- Footer: social links and the sky credit ----- */
+/* ----- Footer: platform links and the sky credit -----
+   Desktop: along the bottom edge without a box. The links line up with the page; the
+   credit sits in the corner of the picture it is for, as a photo credit does. */
 footer {
   position: fixed;
-  bottom: calc(var(--edge-gap) + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  width: calc((100% - var(--h-inset)) * var(--content-w));
-  max-width: calc((1200px - var(--h-inset)) * var(--content-w));
-  text-align: center;
-  display: flex;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  color: #fff;
+  inset: auto 0 0;
   z-index: 100;
+  padding: 0 1.5rem calc(var(--edge-gap) + env(safe-area-inset-bottom))
+    calc((100% - var(--page-w)) / 2);
   pointer-events: none;
 }
 
-/* One dock holds the links and the sky credit, so the credit keeps its contrast over
-   the brightest sky and over anything scrolled beneath it */
-.footer-dock {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  max-width: 100%;
-  padding: 0.32rem 0.68rem 0;
-  border-radius: 1.75rem;
+/* Holds the sky back under the text, and fades out what scrolls beneath it */
+footer::before {
+  content: "";
+  position: absolute;
+  inset: -4.5rem 0 0;
+  z-index: -1;
   background: linear-gradient(
     180deg var(--in-oklab),
-    rgb(22 24 38 / 80%) 0%,
-    rgb(10 11 19 / 90%) 100%
+    rgb(var(--color-bg-rgb) / 0%),
+    rgb(var(--color-bg-rgb) / 62%) 60%,
+    rgb(var(--color-bg-rgb) / 74%)
   );
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgb(255 255 255 / 12%);
-  box-shadow:
-    0 14px 36px rgb(0 0 0 / 55%),
-    0 0 28px rgb(var(--color-accent-rgb) / 6%),
-    inset 0 1px 0 rgb(255 255 255 / 14%),
-    inset 0 -1px 0 rgb(0 0 0 / 35%);
+}
+
+.footer-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.footer-dock > * {
+  pointer-events: auto;
+}
+
+.footer-dock nav {
+  flex: none;
+}
+
+.footer-dock .sky-credit-box {
+  margin-left: auto;
+}
+
+.footer-dock p.sky-credit {
+  padding: 0;
+  text-align: right;
+}
+
+/* Small print in the corner, not the brightest line on the page */
+@media (width >= 860px) and (height >= 500px) {
+  .footer-dock .sky-credit a {
+    text-decoration-color: rgb(var(--color-highlight-rgb) / 42%);
+  }
+}
+
+/* No room for both on one line: the credit goes under the links, in line with them */
+@media (width < 1120px) {
+  .footer-dock {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+
+  .footer-dock nav {
+    flex: 1 0 100%;
+  }
+
+  .footer-dock .sky-credit-box {
+    margin: 0;
+  }
+
+  .footer-dock p.sky-credit {
+    text-align: left;
+  }
 }
 
 footer nav ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
   display: flex;
-  flex-wrap: nowrap; /* Force single row */
-  justify-content: center;
   align-items: center;
-  gap: clamp(0.15rem, 1.2vw, 0.45rem);
+  gap: 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 footer nav ul li {
@@ -407,86 +445,47 @@ footer nav ul li {
 }
 
 footer nav ul li a {
-  position: relative;
   display: flex;
-  justify-content: center;
   align-items: center;
-  color: rgb(255 255 255 / 86%);
-  text-decoration: none;
-  padding: clamp(0.35rem, 1vw, 0.5rem) clamp(0.45rem, 1.2vw, 0.65rem);
+  justify-content: center;
+  gap: 0.45rem;
   min-width: 44px;
-  min-height: 44px; /* Maintain vertical tap target for accessibility */
-  border-radius: 999px;
-  transition:
-    color 0.25s ease,
-    background 0.25s ease,
-    transform 0.35s var(--ease-spring);
-}
-
-/* Floating platform tooltip on hover / keyboard focus */
-footer nav ul li a[data-label]::after {
-  content: attr(data-label);
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  transform: translate(-50%, 6px);
-  padding: 0.28rem 0.62rem;
-  border-radius: 999px;
-  background: rgb(8 9 16 / 90%);
-  border: 1px solid rgb(255 255 255 / 14%);
-  color: #fff;
-  font-size: 0.72rem;
-  font-weight: 550;
-  letter-spacing: 0.03em;
+  min-height: 44px;
+  color: rgb(var(--color-highlight-rgb) / 90%);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
   white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow: 0 8px 20px rgb(0 0 0 / 50%);
-  transition:
-    opacity 0.2s var(--ease-out-expo),
-    transform 0.25s var(--ease-out-expo);
+  transition: color 0.2s ease;
 }
 
 footer nav ul li a:hover,
 footer nav ul li a:focus-visible {
-  color: var(--brand, var(--color-accent));
-  background: rgb(255 255 255 / 6%);
-  transform: translateY(-3px) scale(1.1);
+  color: rgb(var(--color-highlight-rgb));
 }
 
-footer nav ul li a[data-label]:hover::after,
-footer nav ul li a[data-label]:focus-visible::after {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
-footer nav ul li a:focus {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-footer nav ul li a:focus:not(:focus-visible) {
-  outline: none;
+footer nav ul li a:hover .social-name {
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--color-accent-rgb));
+  text-underline-offset: 0.35em;
 }
 
 footer nav ul li a:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid rgb(var(--color-highlight-rgb));
   outline-offset: 2px;
+  border-radius: 4px;
 }
 
-footer nav ul li a:hover .social-icon,
-footer nav ul li a:focus-visible .social-icon {
-  filter: drop-shadow(0 0 12px var(--brand, var(--color-accent)));
-}
-
-/* Icon sizing */
 footer nav ul li a .social-icon {
-  width: clamp(20px, 4.4vw, 24px);
-  height: clamp(20px, 4.4vw, 24px);
+  flex: none;
   display: block;
-  transition:
-    color 0.25s ease,
-    filter 0.3s ease;
+  width: 19px;
+  height: 19px;
+  transition: color 0.2s ease;
+}
+
+footer nav ul li a:hover .social-icon {
+  color: var(--brand, var(--color-accent));
 }
 
 /* ----- Tablet (480px+) ----- */
@@ -503,19 +502,6 @@ footer nav ul li a .social-icon {
     padding-bottom: calc(
       var(--edge-gap) + var(--footer-h) + var(--edge-gap) + env(safe-area-inset-bottom)
     );
-  }
-
-  .footer-dock {
-    padding: 0.35rem 0.85rem 0;
-  }
-
-  footer nav ul {
-    gap: clamp(0.25rem, 1.5vw, 0.6rem);
-  }
-
-  footer nav ul li a .social-icon {
-    width: clamp(22px, 4vw, 26px);
-    height: clamp(22px, 4vw, 26px);
   }
 }
 
@@ -534,19 +520,6 @@ footer nav ul li a .social-icon {
       var(--edge-gap) + var(--footer-h) + var(--edge-gap) + env(safe-area-inset-bottom)
     );
   }
-
-  .footer-dock {
-    padding: 0.35rem 1rem 0;
-  }
-
-  footer nav ul {
-    gap: clamp(0.4rem, 1.5vw, 0.75rem);
-  }
-
-  footer nav ul li a .social-icon {
-    width: clamp(24px, 3vw, 28px);
-    height: clamp(24px, 3vw, 28px);
-  }
 }
 
 /* ----- Desktop (1024px+) ----- */
@@ -562,15 +535,6 @@ footer nav ul li a .social-icon {
     padding-bottom: calc(
       var(--edge-gap) + var(--footer-h) + var(--edge-gap) + env(safe-area-inset-bottom)
     );
-  }
-
-  footer nav ul {
-    gap: clamp(0.5rem, 1.4vw, 0.9rem);
-  }
-
-  footer nav ul li a .social-icon {
-    width: 28px;
-    height: 28px;
   }
 }
 
@@ -589,9 +553,6 @@ footer nav ul li a .social-icon {
       var(--color-text-rgb) / 92%
     ); /* straight on the sky: no card behind it */
 
-    /* Full-width bars and notices. Never quite solid: Chromium skips what a solid strip
-       hides of the sky's canvas, but at the opposite edge, and leaves a black band there. */
-    --color-bar: rgb(18 19 27 / 99%);
     --scrim: rgb(var(--color-bg-rgb) / 66%); /* under text; measured, see "The sky" in CLAUDE.md */
     /* Bandcamp's strip stops at 700px: on wider screens the whole page keeps to its edges */
     --gutter: max(
@@ -659,18 +620,14 @@ footer nav ul li a .social-icon {
     background: var(--scrim);
   }
 
+  footer::before,
+  .social-name {
+    display: none;
+  }
+
   .footer-dock {
-    width: 100%;
-    flex-flow: row wrap;
-    align-items: center;
+    flex-wrap: wrap;
     gap: 0 1rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
 
   /* The first icon's drawing, not its tap area, lines up with the text above */
@@ -690,17 +647,16 @@ footer nav ul li a .social-icon {
     height: 24px;
   }
 
-  /* Names for a mouse; to a finger they are only something wider than the page */
-  footer nav ul li a[data-label]::after {
-    display: none;
-  }
-
   .footer-dock nav {
     flex: 1 0 100%;
   }
 
-  .footer-dock p.sky-credit {
+  .footer-dock .sky-credit-box {
     flex: 1;
+    margin: 0;
+  }
+
+  .footer-dock p.sky-credit {
     padding: 0.25rem 0;
     text-align: left;
   }
@@ -1169,15 +1125,12 @@ footer nav ul li a .social-icon {
   .cosmic-glass,
   .cosmic-glass::before,
   footer nav ul li a,
-  footer nav ul li a[data-label]::after,
   footer nav ul li a .social-icon,
   .blog-list__link,
   .blog-nav a {
     transition: none;
   }
 
-  footer nav ul li a:hover,
-  footer nav ul li a:focus-visible,
   .blog-list__link:hover {
     transform: none;
   }
@@ -1192,8 +1145,7 @@ footer nav ul li a .social-icon {
 }
 
 @media (forced-colors: active) {
-  .cosmic-glass,
-  .footer-dock {
+  .cosmic-glass {
     background: Canvas;
     color: CanvasText;
     border: 1px solid CanvasText;
