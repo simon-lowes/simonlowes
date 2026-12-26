@@ -94,32 +94,40 @@ test.describe("the first screen", () => {
     ["a large phone on its side", 932, 370],
     ["iPad mini", 744, 1026],
   ] as const) {
-    test(`shows everything at once on ${device}, with nothing covered`, async ({ page }) => {
-      await page.setViewportSize({ width, height });
-      await page.goto("/");
-      const player = await box(page, "#bandcamp-player");
-      for (const selector of [
-        ".sky-console",
-        ".artist-stage__eyebrow",
-        ".artist-stage__name",
-        ".artist-stage__tagline",
-        ".releases-strip",
-        ".blog-panel",
-        "footer nav",
-        ".sky-credit",
-      ]) {
-        const { top, bottom, left, right } = await box(page, selector);
-        expect(top, selector).toBeGreaterThanOrEqual(0);
-        expect(bottom, selector).toBeLessThanOrEqual(player.top);
-        // The icons' tap areas reach a little into the margin
-        expect(left, selector).toBeGreaterThanOrEqual(8);
-        expect(right, selector).toBeLessThanOrEqual(width - 8);
-      }
-      const buttons = page.locator(".sky-console button, .releases-strip button, .blog-panel a");
-      for (const button of await buttons.all()) {
-        expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      }
-    });
+    for (const letters of ["as here", "a little wider"]) {
+      test(`shows everything at once on ${device}, nothing covered, letters ${letters}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto("/");
+        if (letters !== "as here") {
+          // Devices space the same font differently: 1% more once wrapped the tagline on CI
+          await page.addStyleTag({ content: "body { letter-spacing: 0.02em }" });
+        }
+        const player = await box(page, "#bandcamp-player");
+        for (const selector of [
+          ".sky-console",
+          ".artist-stage__eyebrow",
+          ".artist-stage__name",
+          ".artist-stage__tagline",
+          ".releases-strip",
+          ".blog-panel",
+          "footer nav",
+          ".sky-credit",
+        ]) {
+          const { top, bottom, left, right } = await box(page, selector);
+          expect(top, selector).toBeGreaterThanOrEqual(0);
+          expect(bottom, selector).toBeLessThanOrEqual(player.top);
+          // The icons' tap areas reach a little into the margin
+          expect(left, selector).toBeGreaterThanOrEqual(8);
+          expect(right, selector).toBeLessThanOrEqual(width - 8);
+        }
+        const buttons = page.locator(".sky-console button, .releases-strip button, .blog-panel a");
+        for (const button of await buttons.all()) {
+          expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      });
+    }
   }
 
   test("the line above the name stays one line in a wider monospace font", async ({ page }) => {

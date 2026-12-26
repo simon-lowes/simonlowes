@@ -686,7 +686,8 @@ const posts = (await getCollection("blog"))
         }
 
         .artist-stage__tagline {
-          max-width: 30ch;
+          max-width: 34ch; /* two lines with room to spare: devices space letters differently */
+          text-wrap: balance;
           margin-top: 0.7rem;
           font-size: 1.125rem;
           line-height: 1.4;
