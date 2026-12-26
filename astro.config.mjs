@@ -10,6 +10,8 @@ export default defineConfig({
     sitemap(),
     AstroPWA({
       registerType: "autoUpdate",
+      // Visitors download the app's icons only when they install it
+      includeManifestIcons: false,
       manifest: {
         name: "Simon Lowes - Musician",
         short_name: "Simon Lowes",
@@ -17,24 +19,24 @@ export default defineConfig({
         theme_color: "#0f0f0f",
         background_color: "#0f0f0f",
         display: "standalone",
+        // Made by scripts/make-icons.mjs
         icons: [
+          { src: "/favicons/face-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/favicons/face-512.png", sizes: "512x512", type: "image/png" },
           {
-            src: "/favicons/fav128.ico",
-            sizes: "128x128",
-            type: "image/x-icon",
-          },
-          {
-            src: "/favicons/fav256.ico",
-            sizes: "256x256",
-            type: "image/x-icon",
+            src: "/favicons/face-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
           },
         ],
       },
       generateSW: {
         navigateFallback: "/404",
         globPatterns: ["**/*.{css,js,html,svg,png,webp,ico,woff2}"],
-        // Audio is streamed on demand, and the sky fetches only what it needs: never precached
-        globIgnores: ["**/audio/**", "**/sky/**"],
+        // Audio is streamed on demand, and the sky fetches only what it needs: never precached.
+        // The large icons are only for installing the site as an app
+        globIgnores: ["**/audio/**", "**/sky/**", "**/favicons/*-512.png"],
       },
     }),
   ],

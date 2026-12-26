@@ -93,7 +93,7 @@ Husky runs `lint-staged` on every commit. lint-staged config (from package.json)
 
 ```
 src/
-  components/       # Astro components (SpaceBackground, SkyCredit, MotionPermissionPrompt, BandcampPlayer, SongLineup, SocialLinks)
+  components/       # Astro components (SpaceBackground, SkyCredit, MotionPermissionPrompt, BandcampPlayer, SongLineup, SocialLinks, Favicons)
   components/post/  # Building blocks for designed MDX posts (Lead, Callout, Reveal, Figure, Track, Embed)
   data/             # Site data (bandcamp.ts: the songs and the relay; tracks.ts: self-hosted files)
   lib/              # song-picker.ts: the events between the homepage song list and the player
@@ -104,7 +104,7 @@ src/
   scripts/          # Client-side TypeScript (main, parallax, quality, utils)
   scripts/sky/      # The live sky (sky: lifecycle, nebula: renderer, shaders, motion, layout, stars, clock)
 tests/
-  *.test.js         # Unit tests (a11y, animation, bandcamp, bandcamp-proxy, dom, quality, sky, tracks, utils)
+  *.test.js         # Unit tests (a11y, animation, bandcamp, bandcamp-proxy, dom, icons, quality, sky, tracks, utils)
   e2e/              # Playwright E2E tests (bandcamp-player, blog, homepage, sky, visual)
 public/
   css/              # Global stylesheet (style.css: layout and the colour tokens, see below)
@@ -152,6 +152,10 @@ Bandcamp's player is HTML from bandcamp.com whose script, styles, artwork and au
 3. **The native fallback** (page load only, when nobody has picked a song): a glass player streaming the self-hosted files in `src/data/tracks.ts` (currently the archived "Never There" excerpt, a placeholder: the released tracks are not self-hosted). With no tracks listed the facade stays, linking to Bandcamp.
 
 The CSP reference in `public/_headers` allows the frame and the probes. The live site (checked September 2026) sends only `content-security-policy: frame-ancestors 'none'`, so nothing is restricted; if the full CSP is ever applied in Cloudflare or Traefik, keep `frame-src`, `connect-src` and `media-src` from that file, and add `https://player.simonlowes.com` to `frame-src` and `connect-src`.
+
+## Site icons
+
+`src/components/Favicons.astro` holds the icon links for all three document heads, and `astro.config.mjs` lists the installed app's icons. All of them are cropped from one portrait of Simon by `node scripts/make-icons.mjs <photo>` (December 2026; the earlier ones were a blurred thumbnail): a circle for tabs and search, full squares for iPhones and Android, which cut their own shapes. The photo itself is not in the repo. Browsers keep icons by address, so a new picture needs new file names, except for `/favicon.ico`.
 
 ## Typography
 
