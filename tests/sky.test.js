@@ -115,6 +115,12 @@ describe("Sky motion over a long visit", () => {
   });
 });
 
+it("changes the film grain 24 times a real second, whatever the everyday speed", () => {
+  const seeds = new Set();
+  for (let ms = 1; ms < 1000; ms++) seeds.add(grainSeedAt((ms / 1000) * SKY_SPEED));
+  expect(seeds.size).toBe(24);
+});
+
 describe("Shift sky surge", () => {
   const run = (surge, seconds, dt, onFrame = () => {}) => {
     let time = both(0);

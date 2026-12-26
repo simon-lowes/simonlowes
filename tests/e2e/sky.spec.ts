@@ -152,7 +152,8 @@ test("a pause in the middle of a shift does not leave the rest of it for Resume"
   await page.waitForTimeout(700);
   await toggle.click();
   await page.waitForTimeout(300);
-  expect(difference(held, await look(page))).toBeLessThan(3);
+  // The everyday speed gives 2 to 3.5 here; the rest of a surge gives more than 10
+  expect(difference(held, await look(page))).toBeLessThan(6);
 });
 
 test.describe("text over the sky", () => {

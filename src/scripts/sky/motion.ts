@@ -11,8 +11,8 @@ import { seededRandom } from "./random";
 
 const TAU = Math.PI * 2;
 
-/** Everyday speed of the sky. 1 is the speed of the clip Simon approved. */
-export const SKY_SPEED = 1;
+/** Everyday speed: sky seconds per real second. Simon chose 3 over the first clip's 1. */
+export const SKY_SPEED = 3;
 
 /** Where the sky's cycles have got to, in seconds of sky time. */
 export interface SkyTime {
@@ -96,7 +96,7 @@ export function cameraAt(t: number): [number, number, number, number] {
 const FLOW_CYCLE_SECONDS = 10;
 
 /**
- * The flow clock starts again after this many cycles (about an hour and a half). The
+ * The flow clock starts again after this many cycles (an hour and a half of sky time). The
  * turns per cycle below are chosen so every angle the shader derives from the clock
  * has then gone round a whole number of times, and the restart cannot be seen.
  */
@@ -109,9 +109,9 @@ export function flowCycleAt(t: number): number {
   return (t / FLOW_CYCLE_SECONDS) % FLOW_WRAP_CYCLES;
 }
 
-/** Changes 24 times a second of sky time, like fresh grain on each film frame. */
+/** Changes 24 times a real second at the everyday speed, like fresh grain on each film frame. */
 export function grainSeedAt(t: number): number {
-  return Math.floor(t * 24) % 977;
+  return Math.floor((t / SKY_SPEED) * 24) % 977;
 }
 
 // ---- Shift sky: the surge ------------------------------------------------------
