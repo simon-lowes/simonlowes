@@ -68,6 +68,17 @@ updates:
     labels:
       - "ci"
 
+  # The site's own container: node builds it, nginx serves it. CI builds and checks it.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+
   # Egress helper base image (node)
   - package-ecosystem: "docker"
     directory: "/workers/bandcamp-proxy/egress"
