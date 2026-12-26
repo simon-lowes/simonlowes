@@ -1,0 +1,81 @@
+---
+/**
+ * SkyCredit: who made the pictures the sky is built from. Belongs in the footer of
+ * every page that shows <SpaceBackground />.
+ *
+ * ESA/Hubble's terms (https://esahubble.org/copyright/) ask for the full credit, word
+ * for word ("NASA, ESA, STScI"), clear and readable to everyone, never hidden or kept
+ * apart from the image, with links that work and changes mentioned after it. So: do
+ * not shorten it, collapse it, move it to another page or hide it at any size.
+ */
+---
+
+<p class="sky-credit">
+  Sky:{" "}
+  <span>
+    <a href="https://esahubble.org/images/heic1808a/" target="_blank" rel="noopener noreferrer">
+      &ldquo;Lagoon Nebula&rdquo;, NASA, ESA, STScI
+    </a>
+    ,
+  </span>{" "}
+  <span>
+    <a
+      href="https://creativecommons.org/licenses/by/4.0/"
+      target="_blank"
+      rel="license noopener noreferrer"
+    >
+      CC BY 4.0
+    </a>
+    ,
+  </span>{" "}
+  recoloured and animated
+</p>
+
+<style>
+  .sky-credit {
+    margin: 0;
+    padding: 0.15rem 0.35rem 0.6rem;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: balance;
+    color: rgb(var(--color-highlight-rgb) / 84%);
+  }
+
+  /* Each link keeps its comma, and never breaks across lines */
+  .sky-credit span {
+    white-space: nowrap;
+  }
+
+  .sky-credit a {
+    position: relative;
+    color: rgb(var(--color-highlight-rgb) / 94%);
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--color-accent-rgb) / 65%);
+    text-underline-offset: 0.2em;
+    transition: color 0.2s ease;
+  }
+
+  /* A finger-sized target that takes no room in the layout */
+  .sky-credit a::after {
+    content: "";
+    position: absolute;
+    inset: -0.45rem -0.2rem -1.1rem;
+  }
+
+  .sky-credit a:hover {
+    color: var(--color-accent);
+  }
+
+  .sky-credit a:focus-visible {
+    outline: 2px solid rgb(var(--color-highlight-rgb));
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sky-credit a {
+      transition: none;
+    }
+  }
+</style>

@@ -33,8 +33,8 @@ export default defineConfig({
       generateSW: {
         navigateFallback: "/404",
         globPatterns: ["**/*.{css,js,html,svg,png,webp,ico,woff2}"],
-        // Audio is streamed on demand, never precached
-        globIgnores: ["**/audio/**"],
+        // Audio is streamed on demand, and the sky fetches only what it needs: never precached
+        globIgnores: ["**/audio/**", "**/sky/**"],
       },
     }),
   ],

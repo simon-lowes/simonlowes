@@ -1,5 +1,6 @@
 ---
 import { ClientRouter } from "astro:transitions";
+import SkyCredit from "../components/SkyCredit.astro";
 import SpaceBackground from "../components/SpaceBackground.astro";
 
 const title = "Page Not Found - Simon Lowes";
@@ -34,12 +35,12 @@ const description = "The page you're looking for doesn't exist.";
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
+        justify-content: safe center; /* on short screens the top stays reachable */
         background: transparent;
         color: var(--color-text-primary);
         font-family: var(--font-sans);
         text-align: center;
-        padding: 2rem;
+        padding: 2rem 2rem calc(2 * var(--edge-gap) + var(--footer-h));
       }
 
       .error-card {
@@ -165,7 +166,8 @@ const description = "The page you're looking for doesn't exist.";
       }
     </style>
   </head>
-  <body class="error-page">
+  <!-- "reading" asks the sky to dim, so text stays clear over it -->
+  <body class="error-page" data-sky="reading">
     <SpaceBackground />
     <main class="error-card cosmic-glass">
       <div class="error-reticle">
@@ -193,6 +195,11 @@ const description = "The page you're looking for doesn't exist.";
         &larr; Go to Homepage
       </a>
     </main>
+    <footer role="contentinfo">
+      <div class="footer-dock">
+        <SkyCredit />
+      </div>
+    </footer>
     <script>
       import "../scripts/main";
     </script>

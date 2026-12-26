@@ -10,28 +10,30 @@ import {
 } from "../src/scripts/quality";
 
 describe("Quality presets", () => {
-  it("turn the volumetric nebulae on from HIGH, not just ULTRA", () => {
-    expect(getQualityPreset(QualityTier._HIGH).volumetricNebulaEnabled).toBe(true);
-    expect(getQualityPreset(QualityTier._ULTRA).volumetricNebulaEnabled).toBe(true);
-    expect(getQualityPreset(QualityTier._MEDIUM).volumetricNebulaEnabled).toBe(false);
-    expect(getQualityPreset(QualityTier._LOW).volumetricNebulaEnabled).toBe(false);
+  it("map the tiers to the sky's low, mid, high and high", () => {
+    const of = (tier) => getQualityPreset(tier);
+    expect(of(QualityTier._LOW)).toMatchObject({ gasScale: 0.5, warpModes: 4, starCount: 2200 });
+    expect(of(QualityTier._LOW).flowEnabled).toBe(false);
+    expect(of(QualityTier._MEDIUM)).toMatchObject({ gasScale: 0.7, warpModes: 6, starCount: 5000 });
+    expect(of(QualityTier._HIGH)).toMatchObject({ gasScale: 1, warpModes: 8, starCount: 10000 });
+    // ULTRA is the same picture with a larger allowance for big displays
+    const { maxGasPixels: highCap, ...high } = of(QualityTier._HIGH);
+    const { maxGasPixels: ultraCap, ...ultra } = of(QualityTier._ULTRA);
+    expect(ultra).toEqual(high);
+    expect(ultraCap).toBeGreaterThan(highCap);
   });
 
-  it("give every tier a deep-sky backdrop that gets cheaper as the tier drops", () => {
-    const tiers = getAvailableTiers();
-    let lastWidth = 0;
-    let lastOctaves = 0;
-    for (const tier of tiers) {
-      const preset = getQualityPreset(tier);
-      expect(preset.backdropTextureWidth).toBeGreaterThanOrEqual(lastWidth);
-      expect(preset.backdropOctaves).toBeGreaterThanOrEqual(lastOctaves);
-      expect(preset.backdropUpdateInterval).toBeGreaterThanOrEqual(1);
-      expect(preset.backdropIntensity).toBeGreaterThan(0);
-      lastWidth = preset.backdropTextureWidth;
-      lastOctaves = preset.backdropOctaves;
+  it("never cost more on a lower tier", () => {
+    const presets = getAvailableTiers().map(getQualityPreset);
+    for (let i = 1; i < presets.length; i++) {
+      for (const [key, value] of Object.entries(presets[i])) {
+        expect(Number(value), key).toBeGreaterThanOrEqual(Number(presets[i - 1][key]));
+      }
     }
-    expect(getQualityPreset(QualityTier._LOW).backdropTextureWidth).toBeLessThanOrEqual(512);
-    expect(getQualityPreset(QualityTier._LOW).backdropUpdateInterval).toBeGreaterThan(1);
+  });
+
+  it("keep the large pictures off phones", () => {
+    expect(getQualityPreset(MOBILE_MAX_TIER).largeTextures).toBe(false);
   });
 });
 
@@ -93,9 +95,9 @@ describe("QualityManager probe", () => {
     const changes = [];
     manager.onConfigChange((config) => changes.push(config.targetFps));
 
-    // 60-frame window at 20 fps (HIGH targets 60)
+    // Two 60-frame windows at 20 fps (HIGH targets 60), after the settling frames
     let t = 0;
-    for (let i = 0; i < 62; i++) {
+    for (let i = 0; i < 132; i++) {
       manager.recordFrame(t);
       t += 50;
     }
@@ -131,6 +133,69 @@ describe("QualityManager probe", () => {
       manager.recordFrame(t);
       t += 1000 / 60;
     }
+    expect(manager.getTier()).toBe(QualityTier._ULTRA);
+  });
+
+  const play = (manager, from, frames, ms) => {
+    let t = from;
+    for (let i = 0; i < frames; i++) manager.recordFrame((t += ms));
+    return t;
+  };
+
+  it("is not fooled by slow first frames, a hidden tab or a pause", () => {
+    const manager = new QualityManager(null);
+    let t = play(manager, 0, 8, 300); // uploads and compiles
+    t = play(manager, t, 50, 1000 / 60);
+    t += 90_000; // tab hidden, no restart reported
+    t = play(manager, t, 50, 1000 / 60);
+    manager.restartProbe(); // resumed from pause
+    t = play(manager, t + 600, 9, 250);
+    play(manager, t, 100, 1000 / 60);
+    expect(manager.getTier()).toBe(QualityTier._HIGH);
+  });
+
+  // A drop lasts for the rest of the visit, so what a page does now and then must not cause one
+  it.each([
+    ["a 300 ms gap", [300]],
+    ["a 500 ms gap", [500]],
+    ["a 900 ms gap", [900]],
+    ["two hitches in one second", [150, ...Array(20).fill(1000 / 60), 150]],
+    ["the frames after an in-site navigation", [183, 133, 100, 50, 50]],
+    ["a second of a busy page", Array(20).fill(50)],
+  ])("keeps the tier through %s", (_, gaps) => {
+    // Wherever in the probe's window it falls
+    for (let before = 12; before < 80; before += 7) {
+      const manager = new QualityManager(null);
+      let t = play(manager, 0, before, 1000 / 60);
+      for (const gap of gaps) manager.recordFrame((t += gap));
+      play(manager, t, 600, 1000 / 60);
+      expect(manager.getTier()).toBe(QualityTier._ULTRA); // and it still climbs
+    }
+  });
+
+  it("drops a tier that misses every other frame, steady though the rest are", () => {
+    const manager = new QualityManager(null);
+    let t = 0;
+    for (let i = 0; i < 160; i++) manager.recordFrame((t += i % 2 ? 1000 / 60 : 2000 / 60));
+    expect(manager.getTier()).toBe(QualityTier._MEDIUM);
+  });
+
+  it("does not wait for sixty frames when a device is very slow", () => {
+    const manager = new QualityManager(null);
+    play(manager, 0, 30, 400); // 2.5 fps
+    expect(manager.getTier()).not.toBe(QualityTier._HIGH);
+  });
+
+  it("still notices a device slower than one frame a second", () => {
+    const manager = new QualityManager(null);
+    play(manager, 0, 25, 1500);
+    expect(manager.getTier()).not.toBe(QualityTier._HIGH);
+  });
+
+  it("leaves a tier the visitor pinned alone", () => {
+    const manager = new QualityManager(null);
+    manager.setTier(QualityTier._ULTRA);
+    play(manager, 0, 300, 200);
     expect(manager.getTier()).toBe(QualityTier._ULTRA);
   });
 

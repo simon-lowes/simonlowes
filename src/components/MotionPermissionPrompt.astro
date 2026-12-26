@@ -32,7 +32,8 @@
 <style>
   .motion-prompt {
     position: fixed;
-    bottom: 100px;
+    /* Clear of the footer and the sky credit in it */
+    bottom: calc(var(--edge-gap) * 1.5 + var(--footer-h) + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     background: rgb(var(--color-bg-rgb) / 85%);

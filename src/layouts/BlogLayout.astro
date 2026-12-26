@@ -2,6 +2,7 @@
 import { ClientRouter } from "astro:transitions";
 import SpaceBackground from "../components/SpaceBackground.astro";
 import BandcampPlayer from "../components/BandcampPlayer.astro";
+import SkyCredit from "../components/SkyCredit.astro";
 import SocialLinks from "../components/SocialLinks.astro";
 
 interface Props {
@@ -164,7 +165,8 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
       }
     </style>
   </head>
-  <body>
+  <!-- "reading" asks the sky to dim, so text stays clear over it -->
+  <body data-sky="reading">
     <a class="skip-link" href="#main-content">
       Skip to main content
     </a>
@@ -181,7 +183,10 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
 
     <!-- Footer -->
     <footer role="contentinfo">
-      <SocialLinks />
+      <div class="footer-dock">
+        <SocialLinks />
+        <SkyCredit />
+      </div>
     </footer>
 
     <script>

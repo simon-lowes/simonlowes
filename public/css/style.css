@@ -84,9 +84,10 @@
   --color-text-rgb: 224 224 224;
   --color-text-primary: #e0e0e0;
   --color-text-secondary: rgb(var(--color-text-rgb) / 86%);
-  --color-text-muted: rgb(var(--color-text-rgb) / 64%);
+  --color-text-muted: rgb(var(--color-text-rgb) / 70%);
   --color-accent-rgb: 0 212 255;
   --color-accent: #00d4ff;
+  --color-accent-light: #a6eeff; /* small accent text straight on the sky, where cyan is too dark */
   --color-magenta-rgb: 255 63 180;
   --color-magenta: #ff3fb4;
   --color-violet-rgb: 124 92 255;
@@ -97,7 +98,7 @@
   --color-interactive-bg-hover: rgb(var(--color-accent-rgb) / 24%);
 
   /* Optical glass surface tokens */
-  --color-glass-bg: rgb(9 10 18 / 58%);
+  --color-glass-bg: rgb(9 10 18 / 70%);
   --color-glass-bg-deep: rgb(8 9 16 / 74%);
   --color-glass-border: rgb(255 255 255 / 11%);
   --color-glass-border-hover: rgb(var(--color-accent-rgb) / 30%);
@@ -145,7 +146,7 @@ body {
   flex-direction: column;
   overflow-x: hidden; /* prevent horizontal scroll */
   overflow-y: auto;
-  background: transparent; /* Allow canvas starfield to show through */
+  background: transparent; /* The live sky (SpaceBackground.astro) shows through */
   scrollbar-width: thin;
   scrollbar-color: rgb(var(--color-accent-rgb) / 28%) transparent;
 }
@@ -271,18 +272,6 @@ body {
   }
 }
 
-/* ----- Canvas background ----- */
-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  height: calc(var(--vh, 1vh) * 100);
-  z-index: 0;
-  pointer-events: none;
-}
-
 /* ----- Skip to main content link (accessibility) ----- */
 /* Uses clip-path visually-hidden pattern - works regardless of parent positioning */
 .skip-link {
@@ -352,7 +341,7 @@ canvas {
   width: 100%;
 }
 
-/* ----- Footer Social Dock ----- */
+/* ----- Footer: social links and the sky credit ----- */
 footer {
   position: fixed;
   bottom: calc(var(--edge-gap) + env(safe-area-inset-bottom));
@@ -372,17 +361,23 @@ footer {
   pointer-events: none;
 }
 
-footer nav {
+/* One dock holds the links and the sky credit, so the credit keeps its contrast over
+   the brightest sky and over anything scrolled beneath it */
+.footer-dock {
   pointer-events: auto;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  padding: 0.32rem 0.68rem;
-  border-radius: 999px;
+  max-width: 100%;
+  padding: 0.32rem 0.68rem 0;
+  border-radius: 1.75rem;
   background: linear-gradient(
     180deg var(--in-oklab),
     rgb(22 24 38 / 80%) 0%,
     rgb(10 11 19 / 90%) 100%
   );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgb(255 255 255 / 12%);
   box-shadow:
     0 14px 36px rgb(0 0 0 / 55%),
@@ -505,8 +500,8 @@ footer nav ul li a .social-icon {
     );
   }
 
-  footer nav {
-    padding: 0.35rem 0.85rem;
+  .footer-dock {
+    padding: 0.35rem 0.85rem 0;
   }
 
   footer nav ul {
@@ -535,8 +530,8 @@ footer nav ul li a .social-icon {
     );
   }
 
-  footer nav {
-    padding: 0.35rem 1rem;
+  .footer-dock {
+    padding: 0.35rem 1rem 0;
   }
 
   footer nav ul {
@@ -571,6 +566,32 @@ footer nav ul li a .social-icon {
   footer nav ul li a .social-icon {
     width: 28px;
     height: 28px;
+  }
+}
+
+/* ----- Phones on their side: links and credit in one row, to leave room for the page ----- */
+@media (height < 480px) and (width >= 640px) {
+  .footer-dock {
+    flex-direction: row;
+    gap: 0.75rem;
+    padding-block: 0.25rem;
+  }
+
+  .footer-dock .sky-credit {
+    padding-block: 0.15rem;
+  }
+
+  /* The links keep their 44px each and no more, so the credit fits on two lines */
+  .footer-dock nav {
+    flex: none;
+  }
+
+  footer nav ul {
+    gap: 0;
+  }
+
+  footer nav ul li a {
+    padding-inline: 0.35rem;
   }
 }
 
@@ -951,7 +972,7 @@ footer nav ul li a .social-icon {
 
 @media (forced-colors: active) {
   .cosmic-glass,
-  footer nav {
+  .footer-dock {
     background: Canvas;
     color: CanvasText;
     border: 1px solid CanvasText;

@@ -11,7 +11,7 @@ Official website for Simon Lowes, an alternative rock musician, singer-songwrite
 
 - **Framework:** Astro (static site generator)
 - **Content:** Markdown / MDX posts in the repo, written with Claude (see "Blog posts" below); no CMS
-- **3D Graphics:** Three.js (starfield background with parallax)
+- **3D Graphics:** Three.js (the live sky behind every page)
 - **Animations:** GSAP
 - **Unit Testing:** Vitest
 - **E2E Testing:** Playwright
@@ -33,7 +33,7 @@ Official website for Simon Lowes, an alternative rock musician, singer-songwrite
 
 ## Site Features
 
-- Three.js animated starfield background with 3 parallax layers
+- Live photographic sky: the Lagoon Nebula, built from a Hubble image and moving in real time (see "The sky" below), credited in the footer of every page
 - Glass-morphism UI design with cyan accent (#00d4ff)
 - Bandcamp player in the top glass bar (see "Bandcamp Player" below)
 - Blog using Astro content collections
@@ -92,7 +92,7 @@ Husky runs `lint-staged` on every commit. lint-staged config (from package.json)
 
 ```
 src/
-  components/       # Astro components (SpaceBackground, MotionPermissionPrompt, BandcampPlayer, SocialLinks)
+  components/       # Astro components (SpaceBackground, SkyCredit, MotionPermissionPrompt, BandcampPlayer, SocialLinks)
   components/post/  # Building blocks for designed MDX posts (Lead, Callout, Reveal, Figure, Track, Embed)
   data/             # Site data (bandcamp.ts: the songs and the relay; tracks.ts: self-hosted files)
   lib/              # song-picker.ts: the events between the homepage song list and the player
@@ -100,22 +100,24 @@ src/
   content.config.ts # Content collection schemas
   layouts/          # Page layouts (BlogLayout)
   pages/            # Route pages (index, blog, 404)
-  scripts/          # Client-side TypeScript (starfield, deepsky, galaxy, encounters, quality, parallax, layout)
+  scripts/          # Client-side TypeScript (main, parallax, quality, utils)
+  scripts/sky/      # The live sky (sky: lifecycle, nebula: renderer, shaders, motion, layout, stars, clock)
 tests/
-  *.test.js         # Unit tests (a11y, animation, bandcamp, bandcamp-proxy, dom, encounters, galaxy-shapes, quality, tracks, utils)
-  e2e/              # Playwright E2E tests (bandcamp-player, blog, homepage, visual)
+  *.test.js         # Unit tests (a11y, animation, bandcamp, bandcamp-proxy, dom, quality, sky, tracks, utils)
+  e2e/              # Playwright E2E tests (bandcamp-player, blog, homepage, sky, visual)
 public/
   css/              # Global stylesheet (style.css: layout and the colour tokens, see below)
   icons/            # Platform icons
   images/           # Site images
+  sky/              # Pictures the sky is made from, and its still frames
   llms.txt          # AEO file for AI crawlers
 ```
 
 ## Colour tokens
 
-`public/css/style.css` is the one source of truth for colour. Its `:root` defines the cosmic palette and every component's `<style>` uses those tokens, never literals: `--color-bg-primary` (#0a0a0f), `--color-bg-nebula`, `--color-text-primary` (#e0e0e0) with `-secondary` and `-muted` tints, `--color-accent` (#00d4ff, the site cyan), `--color-magenta`, `--color-border`, `--color-interactive-bg` and `-hover`. Each base colour also has an `--color-*-rgb` channel triple (`--color-accent-rgb: 0 212 255`, plus `--color-surface-rgb` for the neutral glass-panel grey), so a tint or glow with its own alpha is written `rgb(var(--color-accent-rgb) / 20%)`. Adding a colour means adding a token here first.
+`public/css/style.css` is the one source of truth for colour. Its `:root` defines the cosmic palette and every component's `<style>` uses those tokens, never literals: `--color-bg-primary` (#0a0a0f), `--color-bg-nebula`, `--color-text-primary` (#e0e0e0) with `-secondary` and `-muted` tints, `--color-accent` (#00d4ff, the site cyan), `--color-accent-light` (small accent text straight on the sky, where the cyan is too dark), `--color-magenta`, `--color-border`, `--color-interactive-bg` and `-hover`. Each base colour also has an `--color-*-rgb` channel triple (`--color-accent-rgb: 0 212 255`, plus `--color-surface-rgb` for the neutral glass-panel grey), so a tint or glow with its own alpha is written `rgb(var(--color-accent-rgb) / 20%)`. Adding a colour means adding a token here first.
 
-The earlier second token set (`src/styles/space-theme.css`, never loaded) and the unused `src/styles/glass-effects.css` utility classes were removed in October 2026. The same values are repeated as numbers where CSS cannot reach: the Three.js palettes in `src/scripts/`, the Bandcamp embed colours in `src/data/bandcamp.ts`, and the `theme-color` metas (#0a0a0f) in the layouts and homepage.
+The earlier second token set (`src/styles/space-theme.css`, never loaded) and the unused `src/styles/glass-effects.css` utility classes were removed in October 2026. The same values are repeated as numbers where CSS cannot reach: the Bandcamp embed colours in `src/data/bandcamp.ts`, and the `theme-color` metas (#0a0a0f) in the layouts and homepage.
 
 ## Bandcamp Player
 
@@ -148,16 +150,20 @@ TinaCMS was removed in September 2026 (its build step broke every deploy since M
 
 Dokploy builds the site with Nixpacks: `npm ci`, then `npm run build` (`astro build`). `nixpacks.toml` pins a newer nixpkgs archive so `nodejs_22` resolves to 22.24.0; Nixpacks' own archive gives 22.11.0. Astro raises its Node floor in patch releases (7.4.2 needs `>=22.23.4`), so when a Dependabot Astro bump merges and the live site stops updating, check the deploy log for "is not supported by Astro" and move the pin to a newer nixpkgs revision (`git ls-remote https://github.com/NixOS/nixpkgs.git refs/heads/nixpkgs-unstable`). `package.json` `engines.node` records the same floor. An old pin left every deploy failing from 2 November to 13 December 2026 while CI stayed green, because CI uses its own Node. If a deploy fails, read the log past the `npm ci` warnings: the real error is in the `npm run build` step.
 
-## Starfield
+## The sky
 
-`src/scripts/starfield.ts` (Three.js + `postprocessing`) draws the background on every page. Since September 2026 it has three parts:
+The background on every page is one live, photographic sky (December 2026; it replaced the procedural starfield, hero galaxy and encounters). `src/scripts/sky/` turns pictures made from one Hubble image, heic1808a "Lagoon Nebula", into moving gas; every star is generated. Nothing on screen is a photo being panned: the gas folds and streams, the sheets shift against each other, and dust hides the stars behind it.
 
-- **Deep-sky backdrop** (`src/scripts/deepsky.ts`): an always-on Milky Way band and nebula clouds, fractal noise rendered to a small offscreen texture and stretched over the screen with slow drift and a little mouse parallax. Palette is the site cyan, magenta and violet with a dusty core. The texture width, noise octaves and re-render cadence come from the quality tier, so it runs on phones too.
-- **Hero galaxy** (`src/scripts/galaxy.ts`, formations in `src/scripts/galaxy-shapes.ts`): thousands of particles that drift as a loose cloud, gather into a three-arm spiral with a white-hot core, turn, and loosen again on a fixed timeline. Both formations are vertex attributes, so the morph, spin and drift all run in the vertex shader on plain WebGL. Moving the pointer brings out more particles and ripples the ones under the cursor; a click or tap (and each navigation) surges the full set and forms the spiral at once. Particle count comes from the tier. It sits right of centre on wide screens and centred, smaller, on phones. Deliberately no glyphs or logos.
-- **Encounters** (`src/scripts/encounters.ts`): planets, galaxies and nebulae spawn probabilistically per frame; the pacing (phases reached within 20 s, each kind roughly once a minute, a few objects seeded before the first frame) lives there and is unit-tested. Raymarched volumetric nebulae run on HIGH and ULTRA.
-- **Quality tiers** (`src/scripts/quality.ts`): LOW / MEDIUM / HIGH / ULTRA. The GPU-name match is only the starting guess; a frame-time probe drops a tier when frames run slow (and never climbs back to it) and climbs one after a few windows of headroom. Phones are capped at MEDIUM. Unknown desktops start at HIGH. A visitor can pin a tier with the `starfield-quality-preference` localStorage key.
+- **Files.** `sky.ts` is the lifecycle (clock, pause, hidden tabs, reduced motion, size, quality, parallax, brightness per page); `nebula.ts` owns the GPU; `shaders.ts` is the GLSL; `motion.ts` (all movement), `layout.ts` (sizes, composition, which pictures to load) and `stars.ts` are plain arithmetic and unit-tested in `tests/sky.test.js`. `SKY_SPEED` in `motion.ts` is the everyday speed: 1 is the clip Simon approved.
+- **Passes.** Gas (half-float, scaled and capped per tier), then a sharp upscale with the stars added at screen resolution, then exposure and film curve.
+- **Controls.** The homepage console talks through window events: `cosmos:toggle-pause`, `cosmos:shift`, `cosmos:request-state`, answered by `cosmos:state` (`formation`, `paused`, `available`). The buttons are disabled in the HTML and enabled once the sky is live. "Shift sky" eases the clock up and back over three seconds; more presses extend it but never exceed its peak, and a pause ends it. `cosmos:seek` (detail: seconds) jumps to a moment, for tests and the still frames. Reduced motion starts paused.
+- **Pages.** `transition:persist` on `#sky` keeps one canvas for the whole visit. `<body data-sky="reading">` (blog, 404) eases the exposure down; the homepage has none. Behind the homepage headline the shader holds bright gas under a ceiling (`textArea`, `textLimit`, `textCeiling` in `layout.ts`). In narrow landscape windows (phones on their side, a zoomed laptop) the homepage text reaches further across, so `textOverreach` widens that area (`textHold`) and moves the nebula right; if the homepage's column widths change, fit it again. `#sky` is `100lvh` tall so that a phone's address bar slides over it instead of rescaling it. Text over the sky must keep WCAG AA against the 99th percentile of the brightness behind it, at any moment: measure again after changing the exposure, the pictures or `--color-glass-bg` (`tests/e2e/sky.spec.ts` checks the homepage text at six sizes).
+- **Quality tiers** (`src/scripts/quality.ts`): LOW / MEDIUM / HIGH / ULTRA set the gas scale and pixel caps, eddies, filaments and star count. The GPU-name match is only the starting guess; a frame-time probe drops a tier after two slow 60-frame windows in a row (and never climbs back to it) and climbs one after three with headroom. It leaves the longest tenth of each window out and starts afresh after a page change or a hidden tab, so a hitch costs nothing. Phones are capped at MEDIUM. Unknown desktops start at HIGH. A change of tier fades from the old picture to the new. A visitor can pin a tier with the `starfield-quality-preference` localStorage key.
+- **Fallback.** `#sky[data-state]` is `loading`, `live` or `still`. Without WebGL2 or half-float buffers, after a failed download, or while the graphics context is lost, it is `still` and CSS shows `public/sky/still.webp` (`still-phone.webp` on portrait windows, `still-phone-wide.webp` on landscape ones under 860 px). They are WebP because a browser without AVIF needs them. A failed download is tried again after five seconds, when the network returns and at each page change; if only the large set fails the small one is used. If the script itself never arrives, a CSS animation shows the still after eight seconds. Redraw all three with `node scripts/bake-sky-still.mjs` after changing the look.
+- **Pictures** (`public/sky/`): phones and small windows load the small set (`gas-2048`, `ridge-1024`, `veil-512`), HIGH and ULTRA in larger windows the large one. The names carry no hash, so give a changed picture a new name.
+- **Credit.** ESA/Hubble's terms (https://esahubble.org/copyright/, CC BY 4.0) require the full credit, unaltered, visible, linked, on every page that shows the sky: `SkyCredit.astro`, inside the footer dock on all three page shells. Never hide, shorten or move it. Every picture was made from heic1808a, whose whole credit is "NASA, ESA, STScI"; one from anywhere else needs its own credit there.
 
-To eyeball a tier in a headless run, set that key before load and screenshot after a few seconds; SwiftShader is classed LOW by name, so the override is needed.
+To eyeball a tier in a headless run, set the localStorage key before load and wait for `data-state="live"`; SwiftShader is classed LOW by name, so the override is needed.
 
 ## Notes
 
