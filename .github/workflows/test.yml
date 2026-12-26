@@ -156,9 +156,32 @@ jobs:
           configPath: ./lighthouserc.json
           uploadArtifacts: true
 
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # The same build the server runs, with the Node version from the Dockerfile
+      - name: Build the container
+        run: docker build --tag site .
+
+      - name: Start it
+        run: docker run --detach --name site --publish 8080:80 site
+
+      - name: Check its answers
+        run: scripts/check-container.sh http://localhost:8080
+
+      - name: Show the server's log
+        if: failure()
+        run: docker logs site
+
   smoke:
     name: smoke
-    needs: [lint, test, build, e2e, lighthouse]
+    needs: [lint, test, build, e2e, lighthouse, container]
     runs-on: ubuntu-latest
     if: always()
     permissions:
@@ -170,7 +193,8 @@ jobs:
              [[ "${{ needs.test.result }}" != "success" ]] || \
              [[ "${{ needs.build.result }}" != "success" ]] || \
              [[ "${{ needs.e2e.result }}" != "success" ]] || \
-             [[ "${{ needs.lighthouse.result }}" != "success" ]]; then
+             [[ "${{ needs.lighthouse.result }}" != "success" ]] || \
+             [[ "${{ needs.container.result }}" != "success" ]]; then
             echo "One or more required jobs failed"
             exit 1
           fi

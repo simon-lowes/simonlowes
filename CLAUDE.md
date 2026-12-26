@@ -159,9 +159,13 @@ There is no CMS. Posts are files in `src/content/blog/` (front matter schema in 
 
 TinaCMS was removed in September 2026 (its build step broke every deploy since March). Sveltia CMS replaced it briefly the same month and was removed the same day, before its OAuth worker was ever deployed: a form editor cannot produce designed posts, and writing them here can. The `TINA_CLIENT_ID` and `TINA_TOKEN` variables in Dokploy and the GitHub secrets of the same names can be deleted.
 
-## Deployment Build (Dokploy + Nixpacks)
+## Deployment Build (Dokploy)
 
-Dokploy builds the site with Nixpacks: `npm ci`, then `npm run build` (`astro build`). `nixpacks.toml` pins a newer nixpkgs archive so `nodejs_22` resolves to 22.24.0; Nixpacks' own archive gives 22.11.0. Astro raises its Node floor in patch releases (7.4.2 needs `>=22.23.4`), so when a Dependabot Astro bump merges and the live site stops updating, check the deploy log for "is not supported by Astro" and move the pin to a newer nixpkgs revision (`git ls-remote https://github.com/NixOS/nixpkgs.git refs/heads/nixpkgs-unstable`). `package.json` `engines.node` records the same floor. An old pin left every deploy failing from 2 November to 13 December 2026 while CI stayed green, because CI uses its own Node. If a deploy fails, read the log past the `npm ci` warnings: the real error is in the `npm run build` step.
+`Dockerfile` builds the site (`npm ci`, `astro build`) and serves it with nginx (`deploy/nginx.conf`). Wrong addresses get the designed 404 page with status 404; never send the homepage for them, or Cloudflare caches a page in place of a script. `scripts/check-container.sh <address>` checks a running copy, and the Container job in CI builds and checks one on every pull request, so an outdated Node version fails there and not on the server. Dependabot moves the Node and nginx versions along.
+
+In Dokploy the app's builder is chosen under Settings > Build (older versions: General > Build Type): **Dockerfile**, with the path and context left empty, container port 80. To go back, choose Nixpacks with the publish directory `dist`, and leave "Single Page Application (SPA)" off.
+
+`nixpacks.toml` is only for that older builder, used until December 2026; delete it once the Dockerfile builder has proved itself. It pins a nixpkgs archive because Nixpacks' own gives a Node too old for Astro ("is not supported by Astro" in the deploy log). An old pin left every deploy failing from 2 November to 13 December 2026 while CI stayed green.
 
 ## The sky
 
