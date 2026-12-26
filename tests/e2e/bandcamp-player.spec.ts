@@ -323,8 +323,19 @@ test.describe("Picking a song on the homepage", () => {
     await page.route("https://player.simonlowes.com/**", (route) => health(route, false));
   }
 
-  async function open(page: Page, path = "/"): Promise<void> {
-    await page.addInitScript(() => localStorage.setItem("cookie_notice_dismissed", "true"));
+  /** Every visit draws other songs; these tests need the same ones each time. */
+  const LINEUP = [
+    { slug: "slow-motion", title: "Slow Motion" },
+    { slug: "nobody-else", title: "Nobody Else" },
+    { slug: "false-light", title: "False Light" },
+    { slug: "stolen-moment", title: "Stolen Moment" },
+  ].map((song) => ({ ...song, url: `https://simonlowes.bandcamp.com/track/${song.slug}` }));
+
+  async function open(page: Page, path = "/", lineup = LINEUP): Promise<void> {
+    await page.addInitScript((songs) => {
+      localStorage.setItem("cookie_notice_dismissed", "true");
+      window.songLineup = songs;
+    }, lineup);
     await page.goto(path);
   }
 
@@ -339,10 +350,10 @@ test.describe("Picking a song on the homepage", () => {
   }
 
   const RELEASES = [
-    { title: "Slowburner", key: "album=3460261596", url: "/album/slowburner" },
+    { title: "Nobody Else", key: "track=3343710794", url: "/track/nobody-else" },
     { title: "False Light", key: "track=2447536455", url: "/track/false-light" },
     { title: "Stolen Moment", key: "track=4001203602", url: "/track/stolen-moment" },
-    { title: "Slow Motion", key: "album=2665327263", url: "/album/slow-motion" },
+    { title: "Slow Motion", key: "track=1751442335", url: "/track/slow-motion" },
   ];
 
   test("each release loads in the bar, with no navigation and no new tab", async ({
@@ -388,14 +399,14 @@ test.describe("Picking a song on the homepage", () => {
   test("the last of several rapid picks wins", async ({ page }) => {
     await workingBandcamp(page);
     // The earlier songs answer late, after the last one is already in place
-    await page.route("https://bandcamp.com/EmbeddedPlayer/album=3460261596/**", async (route) => {
+    await page.route("https://bandcamp.com/EmbeddedPlayer/track=3343710794/**", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 900));
       await stub(route).catch(() => undefined);
     });
     await open(page);
     await expect(bar(page)).toHaveClass(/is-loaded/);
     await page.evaluate(() => {
-      for (const slug of ["slowburner", "false-light", "slowburner", "stolen-moment"])
+      for (const slug of ["nobody-else", "false-light", "nobody-else", "stolen-moment"])
         document.querySelector<HTMLElement>(`[data-song-pick="${slug}"]`)?.click();
     });
     await expect(bar(page)).toHaveClass(/is-loaded/);
@@ -410,7 +421,7 @@ test.describe("Picking a song on the homepage", () => {
   test("checks begun for an earlier song cannot undo a later pick", async ({ page }) => {
     await workingBandcamp(page);
     // The page-load probe of the default release fails, but only after the pick
-    await page.route("https://bandcamp.com/EmbeddedPlayer/album=2665327263/**", async (route) => {
+    await page.route("https://bandcamp.com/EmbeddedPlayer/track=1751442335/**", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       await route.abort("connectionfailed").catch(() => undefined);
     });
@@ -432,24 +443,70 @@ test.describe("Picking a song on the homepage", () => {
       if (request.resourceType() === "document" && /EmbeddedPlayer/.test(request.url())) loads++;
     });
     await open(page);
-    await pick(page, "Slowburner").click();
+    await pick(page, "Nobody Else").click();
     await expect(bar(page)).toHaveClass(/is-loaded/);
     const before = loads;
-    await pick(page, "Slowburner").click();
+    await pick(page, "Nobody Else").click();
     await page.waitForTimeout(400);
     expect(loads).toBe(before);
     await expect(bar(page)).toHaveClass(/is-loaded/);
   });
 
-  test("lists exactly the four Bandcamp releases", async ({ page }) => {
+  const shown = (page: Page) =>
+    page
+      .locator(".releases-strip button:visible")
+      .evaluateAll((all) => all.map((b) => b.dataset.songPick!));
+
+  test("shows this visit's songs, in the order drawn, with the first in the player", async ({
+    page,
+  }) => {
     await workingBandcamp(page);
+    const drawn = [LINEUP[2]!, LINEUP[0]!, LINEUP[3]!, LINEUP[1]!];
+    await open(page, "/", drawn);
+    expect(await shown(page)).toEqual(drawn.map((song) => song.slug));
+    await expect(embed(page)).toHaveAttribute("src", /track=2447536455/);
+    await expectSelected(page, "False Light");
+    await expect(bar(page)).toHaveAttribute("aria-label", /False Light/);
+    await expect(bar(page).locator(".bc-player__facade")).toHaveAttribute("href", /false-light$/);
+  });
+
+  test("each visit offers other songs than the last, and going round the site keeps them", async ({
+    page,
+  }) => {
+    await workingBandcamp(page);
+    await page.addInitScript(() => localStorage.setItem("cookie_notice_dismissed", "true"));
+    let last: string[] = [];
+    const seen = new Set<string>();
+    for (let visit = 0; visit < 5; visit++) {
+      await page.goto("/");
+      const now = await shown(page);
+      expect(new Set(now).size).toBe(4);
+      expect(now.filter((slug) => last.includes(slug))).toEqual([]);
+      await expect(bar(page)).toHaveAttribute("data-song", now[0]!);
+      now.forEach((slug) => seen.add(slug));
+      last = now;
+    }
+    expect(seen.size).toBeGreaterThan(4);
+
+    await page.locator('.blog-panel__more a[href="/blog/"]').click();
+    await expect(page).toHaveURL("/blog/");
+    await expect(bar(page)).toHaveAttribute("data-song", last[0]!);
+    await page.locator('.blog-nav a[href="/"]').click();
+    await expect(page.locator(".releases-strip")).toBeVisible();
+    expect(await shown(page)).toEqual(last);
+  });
+
+  test("with only Bandcamp's audio blocked, the relay plays instead of a silent player", async ({
+    page,
+  }) => {
+    await workingBandcamp(page);
+    await page.route("https://t4.bcbits.com/**", (route) => route.abort("blockedbyclient"));
+    await page.route("https://player.simonlowes.com/**", (route) =>
+      route.request().url().endsWith("/health") ? health(route, true) : stub(route)
+    );
     await open(page);
-    await expect(page.locator(".releases-strip button")).toHaveText([
-      /Slow Motion/,
-      /Slowburner/,
-      /False Light/,
-      /Stolen Moment/,
-    ]);
+    await expect(embed(page)).toHaveAttribute("src", /player\.simonlowes\.com\/EmbeddedPlayer/);
+    await expect(bar(page)).toHaveClass(/is-loaded/);
   });
 
   test("on desktop the bar hugs Bandcamp's player instead of stretching past it", async ({
@@ -548,9 +605,9 @@ test.describe("Picking a song on the homepage", () => {
       w.requests = 0;
       document.addEventListener("player:song-request", () => w.requests++);
     });
-    await pick(page, "Slowburner").click();
-    await expect(embed(page)).toHaveAttribute("src", /album=3460261596/);
-    await expectSelected(page, "Slowburner");
+    await pick(page, "Nobody Else").click();
+    await expect(embed(page)).toHaveAttribute("src", /track=3343710794/);
+    await expectSelected(page, "Nobody Else");
     expect(await page.evaluate(() => (window as unknown as { requests: number }).requests)).toBe(1);
   });
 
@@ -559,10 +616,10 @@ test.describe("Picking a song on the homepage", () => {
     await open(page);
     await pick(page, "Slow Motion").focus();
     await page.keyboard.press("Tab");
-    await expect(pick(page, "Slowburner")).toBeFocused();
+    await expect(pick(page, "Nobody Else")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(embed(page)).toHaveAttribute("src", /album=3460261596/);
-    await expect(pick(page, "Slowburner")).toBeFocused();
+    await expect(embed(page)).toHaveAttribute("src", /track=3343710794/);
+    await expect(pick(page, "Nobody Else")).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
     await expect(embed(page)).toHaveAttribute("src", /track=2447536455/);
@@ -599,7 +656,7 @@ test.describe("Picking a song on the homepage", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await workingBandcamp(page);
     await open(page);
-    await pick(page, "Slowburner").click();
+    await pick(page, "Nobody Else").click();
     await expect(bar(page)).toHaveClass(/is-loaded/);
     let loads = 0;
     page.on("request", (request) => {
@@ -616,7 +673,7 @@ test.describe("Picking a song on the homepage", () => {
       await expect(bar(page)).toHaveClass(/is-loaded/);
     }
     expect(loads).toBe(0);
-    await expectSelected(page, "Slowburner");
+    await expectSelected(page, "Nobody Else");
   });
 
   test("turning an iPad leaves a playing song alone", async ({ browser }) => {
@@ -628,7 +685,7 @@ test.describe("Picking a song on the homepage", () => {
     const page = await context.newPage();
     await workingBandcamp(page);
     await open(page);
-    await pick(page, "Slowburner").click();
+    await pick(page, "Nobody Else").click();
     await expect(bar(page)).toHaveClass(/is-loaded/);
     let loads = 0;
     page.on("request", (request) => {
@@ -651,7 +708,7 @@ test.describe("Picking a song on the homepage", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await workingBandcamp(page);
     await open(page);
-    for (const button of await page.locator(".releases-strip button").all()) {
+    for (const button of await page.locator(".releases-strip button:visible").all()) {
       expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await pick(page, "False Light").click();
@@ -688,12 +745,12 @@ test.describe("Picking a song on the homepage", () => {
       return health(route, true).catch(() => undefined);
     });
     await open(page);
-    await pickAtOnce(page, "slowburner");
+    await pickAtOnce(page, "nobody-else");
     await expect.poll(() => asked).toBe(1);
     await page.setViewportSize({ width: 1024, height: 844 });
 
     const relayed =
-      /^https:\/\/player\.simonlowes\.com\/EmbeddedPlayer\/album=3460261596\/size=large\//;
+      /^https:\/\/player\.simonlowes\.com\/EmbeddedPlayer\/track=3343710794\/size=large\//;
     await expect(embed(page)).toHaveAttribute("src", relayed);
     await expect(bar(page)).toHaveClass(/is-loaded/);
     await page.waitForTimeout(3000);

@@ -209,12 +209,13 @@ test.describe("text over the sky", () => {
     const items = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          ".artist-stage__eyebrow, .artist-stage__tagline, .releases-strip__pick > span:last-child"
+          ".artist-stage__eyebrow, .artist-stage__tagline, .releases-strip__pick > span:last-child, .social-name, .sky-credit, .sky-credit a"
         ),
       ].flatMap((element) => {
         const range = document.createRange();
         range.selectNodeContents(element);
         const { left, top, width, height } = range.getBoundingClientRect();
+        if (width === 0) return []; // a song that is not in this visit's line-up
         // Not what the player or the dock covers
         const front = document.elementFromPoint(left + width / 2, top + height / 2);
         if (!front || !(front === element || element.contains(front) || front.contains(element)))
@@ -228,7 +229,8 @@ test.describe("text over the sky", () => {
       })
     );
     const hide = await page.addStyleTag({
-      content: "* { color: transparent !important; transition: none !important }",
+      content:
+        "* { color: transparent !important; text-decoration-color: transparent !important; transition: none !important }",
     });
     const png = (await page.screenshot()).toString("base64");
     await hide.evaluate((element) => (element as HTMLElement).remove());
@@ -503,6 +505,63 @@ test.describe("credit", () => {
     await expect(link).toBeFocused();
     const [byKey] = await Promise.all([context.waitForEvent("page"), page.keyboard.press("Enter")]);
     expect(byKey.url()).toBe(CREDIT_LINK);
+  });
+
+  test("folds away once it has been readable for a while, and comes back when asked", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await settled(page);
+    const credit = page.locator(".sky-credit");
+    const open = page.getByRole("button", { name: "Sky credit", exact: true });
+    await page.waitForTimeout(5_000);
+    await expect(credit).toBeVisible();
+    await expect(open).toBeHidden();
+    await expect(credit).toBeHidden({ timeout: 15_000 });
+    await expect(open).toBeVisible();
+
+    // It stays folded round the site, and says it all again when asked, until closed
+    await page.evaluate(() => document.querySelector<HTMLElement>('a[href="/blog/"]')!.click());
+    await expect(page).toHaveURL("/blog/");
+    await expect(open).toBeVisible();
+    await open.click();
+    await expect(credit).toHaveText(
+      "Sky: “Lagoon Nebula”, NASA, ESA, STScI, CC BY 4.0, recoloured and animated"
+    );
+    await page.mouse.move(5, 5);
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.waitForTimeout(12_000);
+    await expect(credit).toBeVisible();
+
+    // The next visit shows it in full again
+    await page.goto("/");
+    await expect(credit).toBeVisible();
+  });
+
+  test("on the smallest phones it waits until it has been scrolled to", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 454 });
+    await page.goto("/");
+    await settled(page);
+    const credit = page.locator(".sky-credit");
+    await page.waitForTimeout(12_000);
+    await expect(credit).toBeVisible();
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await expect(credit).toBeHidden({ timeout: 20_000 });
+  });
+
+  test("can be closed at once, by keyboard too, and waits while someone is on it", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await settled(page);
+    const credit = page.locator(".sky-credit");
+    await credit.locator("a").first().focus();
+    await page.waitForTimeout(12_000);
+    await expect(credit).toBeVisible();
+    await page.getByRole("button", { name: "Fold the sky credit away" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(credit).toBeHidden();
+    await expect(page.getByRole("button", { name: "Sky credit", exact: true })).toBeFocused();
   });
 
   for (const [width, height] of [

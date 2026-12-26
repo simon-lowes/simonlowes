@@ -122,7 +122,9 @@ test.describe("the first screen", () => {
           expect(left, selector).toBeGreaterThanOrEqual(8);
           expect(right, selector).toBeLessThanOrEqual(width - 8);
         }
-        const buttons = page.locator(".sky-console button, .releases-strip button, .blog-panel a");
+        const buttons = page.locator(
+          ".sky-console button, .releases-strip button:visible, .blog-panel a"
+        );
         for (const button of await buttons.all()) {
           expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         }

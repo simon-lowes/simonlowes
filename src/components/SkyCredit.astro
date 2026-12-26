@@ -4,34 +4,132 @@
  * every page that shows <SpaceBackground />.
  *
  * ESA/Hubble's terms (https://esahubble.org/copyright/) ask for the full credit, word
- * for word ("NASA, ESA, STScI"), clear and readable to everyone, never hidden or kept
- * apart from the image, with links that work and changes mentioned after it. So: do
- * not shorten it, collapse it, move it to another page or hide it at any size.
+ * for word ("NASA, ESA, STScI"), clear and readable to everyone, not hidden or kept
+ * apart from the image, with links that work and changes mentioned after it. CC BY 4.0
+ * accepts a link to where the credit is, if that suits the medium.
+ *
+ * So every visit shows it in full first. After SHOWN_SECONDS, or when the visitor closes
+ * it, it folds to "Sky credit" (Simon's choice, December 2026), which stays on the page
+ * and brings it back. Do not shorten the wording, start it folded, or drop that button.
  */
 ---
 
-<p class="sky-credit">
-  Sky:{" "}
-  <span>
-    <a href="https://esahubble.org/images/heic1808a/" target="_blank" rel="noopener noreferrer">
-      &ldquo;Lagoon Nebula&rdquo;, NASA, ESA, STScI
-    </a>
-    ,
-  </span>{" "}
-  <span>
-    <a
-      href="https://creativecommons.org/licenses/by/4.0/"
-      target="_blank"
-      rel="license noopener noreferrer"
-    >
-      CC BY 4.0
-    </a>
-    ,
-  </span>{" "}
-  recoloured and animated
-</p>
+<div class="sky-credit-box" data-sky-credit>
+  <p class="sky-credit" id="sky-credit">
+    Sky:{" "}
+    <span>
+      <a href="https://esahubble.org/images/heic1808a/" target="_blank" rel="noopener noreferrer">
+        &ldquo;Lagoon Nebula&rdquo;, NASA, ESA, STScI
+      </a>
+      ,
+    </span>{" "}
+    <span>
+      <a
+        href="https://creativecommons.org/licenses/by/4.0/"
+        target="_blank"
+        rel="license noopener noreferrer"
+      >
+        CC BY 4.0
+      </a>
+      ,
+    </span>{" "}
+    recoloured and animated
+  </p>
+  <button
+    type="button"
+    class="sky-credit__close"
+    data-credit-close
+    aria-label="Fold the sky credit away"
+    hidden
+  >
+    <svg viewBox="0 0 10 10" aria-hidden="true">
+      <path d="M1.5 1.5l7 7m0-7l-7 7"></path>
+    </svg>
+  </button>
+  <button
+    type="button"
+    class="sky-credit__open"
+    data-credit-open
+    aria-expanded="false"
+    aria-controls="sky-credit"
+    hidden
+  >
+    Sky credit
+  </button>
+</div>
 
 <style>
+  .sky-credit-box {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .sky-credit[hidden],
+  .sky-credit-box button[hidden] {
+    display: none;
+  }
+
+  .sky-credit__close,
+  .sky-credit__open {
+    flex: none;
+    min-height: 32px;
+    padding: 0;
+    font: inherit;
+    font-size: 0.78rem;
+    color: rgb(var(--color-highlight-rgb) / 84%);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .sky-credit__close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    margin-right: -0.6rem;
+  }
+
+  .sky-credit__close svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+  }
+
+  .sky-credit__open {
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--color-highlight-rgb) / 42%);
+    text-underline-offset: 0.25em;
+  }
+
+  .sky-credit__close:hover,
+  .sky-credit__open:hover {
+    color: rgb(var(--color-highlight-rgb));
+  }
+
+  .sky-credit__close:focus-visible,
+  .sky-credit__open:focus-visible {
+    outline: 2px solid rgb(var(--color-highlight-rgb));
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  /* Compact shell (see style.css): finger-sized, and as tall folded as open, so nothing moves */
+  @media (width < 860px), (height < 500px) {
+    .sky-credit-box {
+      min-height: 46px;
+    }
+
+    .sky-credit__close,
+    .sky-credit__open {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
   .sky-credit {
     margin: 0;
     padding: 0.15rem 0.35rem 0.6rem;
@@ -87,3 +185,67 @@
     }
   }
 </style>
+
+<script>
+  /** Long enough to read it twice. It waits while someone is on it, or not on the page. */
+  const SHOWN_SECONDS = 10;
+
+  /** Lasts as long as the visit: the sky does too, whatever page it is behind. */
+  let folded = false;
+  let shownFor = 0;
+
+  const box = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-sky-credit]");
+  const part = <T extends HTMLElement>(selector: string): T | null =>
+    box()?.querySelector<T>(selector) ?? null;
+
+  function render(): void {
+    const text = part(".sky-credit");
+    const close = part("[data-credit-close]");
+    const open = part("[data-credit-open]");
+    if (!text || !close || !open) return;
+    text.hidden = folded;
+    close.hidden = folded;
+    open.hidden = !folded;
+  }
+
+  function fold(next: boolean, byHand = false): void {
+    folded = next;
+    render();
+    // The button that was pressed has gone: leave the keyboard on the one in its place
+    if (byHand) part(next ? "[data-credit-open]" : "[data-credit-close]")?.focus();
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("[data-credit-close]")) fold(true, true);
+    else if (target?.closest("[data-credit-open]")) {
+      shownFor = -Infinity; // asked for: it stays until it is closed
+      fold(false, true);
+    }
+  });
+
+  /** Whether all of it is in the window, and not under a player bar along the bottom. */
+  function readable(): boolean {
+    const text = part(".sky-credit")?.getBoundingClientRect();
+    if (!text) return false;
+    const bar = document.getElementById("bandcamp-player")?.getBoundingClientRect();
+    const floor = bar && bar.top > window.innerHeight / 2 ? bar.top : window.innerHeight;
+    return text.top >= 0 && text.bottom <= floor;
+  }
+
+  render();
+  document.addEventListener("astro:after-swap", render);
+
+  // Counts only the time it can be read: sky on screen, page visible, nobody on it
+  const timer = window.setInterval(() => {
+    if (folded) return;
+    const busy = box()?.matches(":hover, :focus-within") ?? false;
+    const sky = document.getElementById("sky")?.dataset.state;
+    if (busy || document.hidden || sky === "loading" || !readable()) return;
+    shownFor += 1;
+    if (shownFor >= SHOWN_SECONDS) {
+      window.clearInterval(timer);
+      fold(true);
+    }
+  }, 1000);
+</script>

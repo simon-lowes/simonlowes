@@ -16,7 +16,21 @@ export interface SongEventDetail {
   slug: string;
 }
 
+/** A song drawn for this visit (src/components/SongLineup.astro). */
+export interface LineupSong {
+  slug: string;
+  title: string;
+  url: string;
+}
+
 declare global {
+  // eslint-disable-next-line no-unused-vars -- set by SongLineup.astro before the page paints
+  interface Window {
+    songLineup?: LineupSong[];
+    /** Puts the homepage's list and a player that has not started yet in step with it */
+    showSongLineup?: () => void;
+  }
+
   // eslint-disable-next-line no-unused-vars -- augments the DOM's own map
   interface DocumentEventMap {
     [SONG_REQUEST]: CustomEvent<SongEventDetail>;

@@ -4,6 +4,7 @@ import {
   BANDCAMP,
   BANDCAMP_PLAYER_HEIGHTS,
   DEFAULT_SONG,
+  LINEUP_SIZE,
   SONGS,
   bandcampEmbedUrl,
   bandcampProxyEmbedUrl,
@@ -80,28 +81,39 @@ describe("Bandcamp relay URLs", () => {
 describe("Song list", () => {
   const key = ({ release }) => `${release.kind}=${release.id}`;
 
-  it("lists the releases in homepage order, opening with the configured one", () => {
+  it("is every song on Bandcamp, starting with the one for browsers without scripts", () => {
     expect(SONGS.map((song) => song.title)).toEqual([
       "Slow Motion",
-      "Slowburner",
-      "False Light",
+      "Imitate",
+      "Time",
       "Stolen Moment",
+      "Nobody Else",
+      "False Light",
+      "Mother Earth",
+      "For As Long As It Can Be",
+      "Here Right Now",
+      "Turn Me Off",
+      "Eternity",
+      "When It Falls",
+      "Air",
+      "Nobody",
     ]);
     expect(SONGS[0]).toBe(DEFAULT_SONG);
     expect(DEFAULT_SONG.release).toBe(BANDCAMP.release);
+    // Enough for two visits in a row without a repeat
+    expect(SONGS.length).toBeGreaterThanOrEqual(2 * LINEUP_SIZE);
   });
 
-  it("gives each Bandcamp song its own release page and embed ID", () => {
-    expect(SONGS.map((song) => [song.slug, key(song)])).toEqual([
-      ["slow-motion", "album=2665327263"],
-      ["slowburner", "album=3460261596"],
-      ["false-light", "track=2447536455"],
-      ["stolen-moment", "track=4001203602"],
-    ]);
+  it("holds songs only: no albums, and not Never There", () => {
     for (const { slug, title, release } of SONGS) {
+      expect(release.kind).toBe("track");
+      expect(release.id).toMatch(/^\d+$/);
       expect(release.title).toBe(title);
-      expect(release.url).toBe(`${BANDCAMP.artistUrl}/${release.kind}/${slug}`);
+      expect(release.url).toBe(`${BANDCAMP.artistUrl}/track/${slug}`);
+      expect(title).not.toBe("Never There");
+      expect(title).not.toBe("Slowburner");
     }
+    expect(new Set(SONGS.map((song) => song.release.id)).size).toBe(SONGS.length);
   });
 
   it("finds songs by their unique slug", () => {
@@ -135,9 +147,9 @@ describe("Song picker events", () => {
     const seen = [];
     const listen = (event) => seen.push(event.detail.slug);
     document.addEventListener("player:song-request", listen);
-    requestSong("slowburner");
+    requestSong("nobody-else");
     document.removeEventListener("player:song-request", listen);
-    expect(seen).toEqual(["slowburner"]);
+    expect(seen).toEqual(["nobody-else"]);
   });
 
   it("records the song on the player and announces only real changes", () => {

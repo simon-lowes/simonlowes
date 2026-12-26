@@ -1,8 +1,9 @@
 /**
  * The songs the site player can hold (src/components/BandcampPlayer.astro).
  *
- * `BANDCAMP.release` is the one it opens with; `SONGS` is every release a
- * visitor can pick on the homepage, and drives both that list and the player.
+ * `SONGS` is every song on Bandcamp: tracks, never albums. Each visit draws a few of
+ * them at random for the homepage list (src/components/SongLineup.astro), and the player
+ * opens with the first of those. `BANDCAMP.release` is only for browsers without scripts.
  * A release added here must also be allowed on the relay: ALLOWED_RELEASES in
  * workers/bandcamp-proxy/wrangler.toml and DEFAULT_ALLOWED_RELEASES in its
  * src/index.js (tests/bandcamp.test.js checks that they agree).
@@ -31,9 +32,9 @@ export const BANDCAMP = {
   artistUrl: "https://simonlowes.bandcamp.com",
   release: {
     title: "Slow Motion",
-    url: "https://simonlowes.bandcamp.com/album/slow-motion",
-    kind: "album",
-    id: "2665327263",
+    url: "https://simonlowes.bandcamp.com/track/slow-motion",
+    kind: "track",
+    id: "1751442335",
   } as BandcampRelease,
 } as const;
 
@@ -51,31 +52,36 @@ const toSong = (release: BandcampRelease): Song => ({
   release,
 });
 
-/** What the player holds until the visitor picks something else. */
+/** What the player holds without scripts. */
 export const DEFAULT_SONG: Song = toSong(BANDCAMP.release);
 
-/** Every pickable song, in the order the homepage lists them. */
+/** Title, last part of the Bandcamp address, track ID. "Never There" stays out: Simon's choice. */
+const TRACKS = [
+  ["Imitate", "imitate-2", "1822760554"],
+  ["Time", "time", "502144356"],
+  ["Stolen Moment", "stolen-moment", "4001203602"],
+  ["Nobody Else", "nobody-else", "3343710794"],
+  ["False Light", "false-light", "2447536455"],
+  ["Mother Earth", "mother-earth", "795372633"],
+  ["For As Long As It Can Be", "for-as-long-as-it-can-be", "786727119"],
+  ["Here Right Now", "here-right-now", "2244630132"],
+  ["Turn Me Off", "turn-me-off", "2955253136"],
+  ["Eternity", "eternity", "1645855260"],
+  ["When It Falls", "when-it-falls", "3451644367"],
+  ["Air", "air", "742524611"],
+  ["Nobody", "nobody", "2944053869"],
+] as const;
+
+/** Every song a visitor may be offered. */
 export const SONGS: readonly Song[] = [
   DEFAULT_SONG,
-  toSong({
-    title: "Slowburner",
-    url: "https://simonlowes.bandcamp.com/album/slowburner",
-    kind: "album",
-    id: "3460261596",
-  }),
-  toSong({
-    title: "False Light",
-    url: "https://simonlowes.bandcamp.com/track/false-light",
-    kind: "track",
-    id: "2447536455",
-  }),
-  toSong({
-    title: "Stolen Moment",
-    url: "https://simonlowes.bandcamp.com/track/stolen-moment",
-    kind: "track",
-    id: "4001203602",
-  }),
+  ...TRACKS.map(([title, page, id]) =>
+    toSong({ title, url: `https://simonlowes.bandcamp.com/track/${page}`, kind: "track", id })
+  ),
 ];
+
+/** How many of them the homepage offers at a time. */
+export const LINEUP_SIZE = 4;
 
 export function findSong(slug: string | undefined): Song | undefined {
   return SONGS.find((song) => song.slug === slug);
