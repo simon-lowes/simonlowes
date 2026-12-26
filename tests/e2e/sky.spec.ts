@@ -156,6 +156,53 @@ test("a pause in the middle of a shift does not leave the rest of it for Resume"
   expect(difference(held, await look(page))).toBeLessThan(6);
 });
 
+for (const notice of [false, true]) {
+  test(`nothing cuts a band out of a phone's sky, ${notice ? "with" : "without"} the cookie notice`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    if (notice) {
+      await page.addInitScript(() => localStorage.removeItem("cookie_notice_dismissed"));
+    }
+    await page.route("https://bandcamp.com/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<body style="margin:0;background:#303030"><script>parent.postMessage("playerinited", "*")</script>',
+      })
+    );
+    await page.route("https://*.bcbits.com/**", (route) => route.fulfill({ body: "" }));
+    await page.goto("/");
+    await settled(page);
+    await expect(page.locator("#bandcamp-player")).toHaveClass(/is-loaded/);
+    await page.waitForTimeout(500); // the embed's own fade
+    await page.addStyleTag({
+      content:
+        "body > *:not(#sky, #bandcamp-player, #cookie-message) { visibility: hidden !important; background: none }",
+    });
+    const png = (await page.screenshot()).toString("base64");
+    const top = notice ? (await page.locator("#cookie-message").boundingBox())!.height + 1 : 1;
+    const step = await page.evaluate(
+      async ([data, first]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const row = (y: number) => {
+          const pixels = context.getImageData(0, y, image.width, 1).data;
+          return pixels.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (image.width * 3);
+        };
+        let most = 0;
+        for (let y = Math.ceil(first) + 1; y < image.height - 61; y++)
+          most = Math.max(most, Math.abs(row(y) - row(y - 1)));
+        return most;
+      },
+      [png, top] as const
+    );
+    expect(step).toBeLessThan(6); // gas changes by 2 or so from one row to the next
+  });
+}
+
 test.describe("text over the sky", () => {
   /** Contrast of each piece of homepage text with the 99th percentile of what is behind it. */
   async function contrasts(page: Page): Promise<Record<string, number>> {
@@ -424,6 +471,7 @@ test.describe("when it cannot be drawn", () => {
 test.describe("credit", () => {
   for (const path of ["/", "/blog/", "/blog/hello/", "/no-such-page/"]) {
     test(`is whole, visible and linked on ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 660 }); // a phone, its browser bars showing
       await page.goto(path);
       const credit = page.locator(".sky-credit");
       await expect(credit).toHaveCount(1);
@@ -475,6 +523,8 @@ test.describe("credit", () => {
         document.getElementById("motion-prompt")!.style.opacity = "1";
         document.getElementById("motion-prompt")!.style.display = "flex";
       });
+      // On a small phone both notices at once push the page past the window
+      await page.locator(".sky-credit").scrollIntoViewIfNeeded();
       const clear = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const credit = box(".sky-credit");
@@ -489,13 +539,20 @@ test.describe("credit", () => {
           icons: apart(box("footer nav")),
           cookies: apart(box("#cookie-message")),
           motion: apart(box("#motion-prompt")),
-          // One row on a short screen: the credit may take two lines, no more
+          player: apart(box("#bandcamp-player")),
+          // Beside the icons on a short, wide screen
           low: innerHeight >= 480 || box(".footer-dock").height < 64,
           inside: credit.left >= 0 && credit.right <= innerWidth && credit.bottom <= innerHeight,
           tapHeight: parseFloat(area.height),
         };
       });
-      expect(clear).toMatchObject({ icons: true, cookies: true, motion: true, inside: true });
+      expect(clear).toMatchObject({
+        icons: true,
+        cookies: true,
+        motion: true,
+        player: true,
+        inside: true,
+      });
       expect(clear.low).toBe(true);
       expect(clear.tapHeight).toBeGreaterThanOrEqual(40);
     });

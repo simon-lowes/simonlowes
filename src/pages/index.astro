@@ -622,30 +622,396 @@ const posts = (await getCollection("blog"))
         }
       }
 
-      /* ----- Responsive Stacking (Tablets Portrait & Mobile) ----- */
-      @media (width < 860px) {
+      /* ----- Compact shell (see style.css): the first screen is a poster -----
+         Open sky takes whatever height is spare; the name fills the width under it,
+         then the songs, the blog, the links and the credit. */
+      .releases-label,
+      .blog-panel__compact {
+        display: none;
+      }
+
+      @media (width < 860px), (height < 500px) {
+        .stage {
+          position: relative;
+          inset: auto;
+          z-index: 1;
+          flex: 1 0 auto;
+          justify-content: flex-end;
+          padding: var(--top-inset) 0 0;
+          overflow: visible;
+        }
+
+        /* The scrim travels with the text, so it stays readable wherever the page is
+           scrolled to. Its fade is the least open sky there is, and clears the buttons. */
         .stage-grid {
-          grid-template-columns: 1fr;
-          gap: 1.5rem;
-          margin: auto 0;
-          padding: 0.5rem 0;
+          width: 100%;
+          max-width: none;
+          display: flex;
+          flex-direction: column;
+          gap: 0;
+          margin: 0;
+          padding: 4.75rem var(--gutter) 0;
+          background: linear-gradient(
+            180deg var(--in-oklab),
+            rgb(var(--color-bg-rgb) / 0%) 0,
+            rgb(var(--color-bg-rgb) / 60%) 4.5rem,
+            var(--scrim) 10rem
+          );
         }
 
         .artist-stage {
+          position: static;
           align-self: stretch;
+          align-items: stretch;
+          gap: 0;
+          padding: 0;
         }
 
-        .blog-panel {
+        .artist-stage__rule {
+          display: none;
+        }
+
+        .artist-stage__eyebrow {
+          /* One line whichever monospace font the phone has: 41 characters, the widest
+             about 0.65em each and the spacing 0.05em, make 28.7em */
+          font-size: min(0.8rem, calc((100vw - 2 * var(--gutter)) / 28.8));
+          letter-spacing: 0.05em;
+        }
+
+        /* "Simon Lowes" is 5.3 times as wide as its type size */
+        .artist-stage__name {
+          margin: 0.6rem 0 0 -0.04em;
+          font-size: min(calc((100vw - 2 * var(--gutter)) / 5.35), 10rem);
+          line-height: 1; /* and may wrap: with the phone's own larger text it has to */
+        }
+
+        .artist-stage__tagline {
+          max-width: 34ch; /* two lines with room to spare: devices space letters differently */
+          text-wrap: balance;
+          margin-top: 0.7rem;
+          font-size: 1.125rem;
+          line-height: 1.4;
+        }
+
+        .releases-label {
+          display: block;
+          margin: 1.4rem 0 0;
+          font-size: 0.875rem;
+          color: rgb(var(--color-highlight-rgb) / 90%);
+        }
+
+        .releases-strip {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0 1rem;
+          margin: 0.15rem 0 0;
+        }
+
+        .releases-strip__pick {
+          width: 100%;
+          min-height: 48px;
+          align-items: center;
+          gap: 0.6rem;
+          padding: 0;
+          font-size: min(1.0625rem, 4.9vw);
+          font-weight: 500;
+          color: rgb(var(--color-highlight-rgb) / 94%);
+          text-align: left;
+          overflow-wrap: anywhere;
+        }
+
+        .releases-strip__pick[aria-current="true"] {
+          padding: 1px 0 0;
+        }
+
+        .releases-strip__num {
+          flex: none;
+          white-space: nowrap;
+          font-size: 0.75rem;
+        }
+
+        .releases-strip__pick:hover {
+          transform: none;
+        }
+
+        /* Two quiet buttons in the open sky; the credit names the nebula */
+        .artist-stage > .sky-console {
+          position: absolute;
+          top: calc(0.75rem + var(--top-inset));
+          right: var(--gutter);
+        }
+
+        .sky-console {
+          gap: 0.5rem;
+          margin: 0;
+          padding: 0;
+          background: none;
+          border: 0;
+          box-shadow: none;
+        }
+
+        .sky-console__status {
+          display: none;
+        }
+
+        .sky-console__btn,
+        .sky-console__btn--shift {
+          min-height: 44px;
+          padding: 0 1rem;
+          font-size: 0.875rem;
+          color: #fff;
+          background: rgb(var(--color-bg-rgb) / 58%);
+          border-color: rgb(var(--color-highlight-rgb) / 22%);
+        }
+
+        /* The blog: one row, the whole of it a link */
+        .blog-panel.cosmic-glass {
+          display: flex;
+          align-items: baseline;
+          gap: 0.9rem;
+          min-width: 0;
           max-height: none;
-          padding: 1.2rem 1.25rem 1.3rem;
-          border-radius: 16px;
+          min-height: 48px;
+          margin-top: 0.75rem;
+          padding: 0;
+          overflow: visible;
+          border-radius: 0;
+        }
+
+        .blog-panel__wide,
+        .blog-panel__kicker,
+        .blog-panel__subtitle,
+        .blog-panel__item:not(:first-child),
+        .blog-panel__date {
+          display: none;
+        }
+
+        .blog-panel__compact {
+          display: inline;
+        }
+
+        .blog-panel__header,
+        .blog-panel__more {
+          flex: none;
+        }
+
+        .blog-panel__header {
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+
+        .blog-panel__title {
+          font-size: 0.875rem;
+          font-weight: 400;
+          letter-spacing: 0;
+          color: rgb(var(--color-highlight-rgb) / 90%);
+        }
+
+        .blog-panel__content {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          align-items: baseline;
+          gap: 0.9rem;
+        }
+
+        .blog-panel__list {
+          display: block; /* a grid would grow to the title instead of cutting it short */
+          flex: 1;
+          min-width: 0;
+        }
+
+        .blog-panel__item,
+        .blog-panel__item:hover {
+          display: block;
+          padding: 0;
+          background: none;
+          border: 0;
+          transform: none;
+        }
+
+        .blog-panel__item a {
+          display: block;
+          overflow: hidden;
+          line-height: 48px;
+          font-size: 1.0625rem;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .blog-panel__content .blog-panel__more {
+          margin: 0;
+        }
+
+        .blog-panel__more a {
+          min-height: 44px;
+        }
+
+        /* In the page, above the sky: it takes open sky and covers nothing */
+        #cookie-message {
+          position: relative;
+          inset: auto;
+          align-self: stretch;
+          z-index: 2;
+          max-width: none;
+          align-items: center;
+          padding: calc(0.6rem + env(safe-area-inset-top)) var(--gutter) 0.6rem;
+          background: var(--color-bar);
+          border: 0;
+          border-bottom: 1px solid rgb(var(--color-highlight-rgb) / 12%);
+          border-radius: 0;
+          box-shadow: none;
+        }
+
+        #cookie-message .cookie-mark,
+        #cookie-message .cookie-title {
+          display: none;
+        }
+
+        #cookie-message .cookie-body {
+          flex: 1;
+          flex-direction: row;
+          align-items: center;
+          gap: 1rem;
+        }
+
+        #cookie-message p {
+          flex: 1;
+          line-height: 1.35;
+          text-wrap: pretty;
+        }
+
+        /* Quiet: the page's one bright thing is the artist's name */
+        #cookie-message button.cookie-dismiss,
+        #cookie-message button.cookie-dismiss:hover {
+          min-width: 56px;
+          min-height: 44px;
+          color: #fff;
+          background: none;
+          border: 1px solid rgb(var(--color-highlight-rgb) / 34%);
+          box-shadow: none;
         }
       }
 
-      @media (width < 768px) {
-        #cookie-message {
-          right: calc(var(--edge-gap) + env(safe-area-inset-right));
+      /* A small phone with its browser's bars showing: give up the hint, keep the credit in view */
+      @media (width < 600px) and (height < 600px) {
+        .stage-grid {
+          padding-top: 4rem;
+          background: linear-gradient(
+            180deg var(--in-oklab),
+            rgb(var(--color-bg-rgb) / 0%) 0,
+            var(--scrim) 4rem
+          );
+        }
+
+        .releases-label {
+          display: none;
+        }
+
+        .releases-strip {
+          margin-top: 0.4rem;
+        }
+
+        .blog-panel.cosmic-glass {
+          margin-top: 0;
+        }
+      }
+
+      /* Tablets held upright: the four songs in one row */
+      @media (600px <= width < 860px) and (height >= 500px) {
+        .releases-strip {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+
+        .artist-stage__tagline {
           max-width: none;
+          font-size: 1.35rem;
+        }
+
+        .releases-strip__pick {
+          min-height: 56px;
+          font-size: 1.25rem;
+        }
+
+        .blog-panel__item a {
+          font-size: 1.25rem;
+        }
+      }
+
+      /* On its side: who on the left, what to play and read on the right */
+      @media (height < 500px) and (width >= 600px) {
+        .stage-grid {
+          flex: 1 0 auto;
+          align-content: end;
+          padding-top: 0.25rem;
+          background: linear-gradient(
+            180deg var(--in-oklab),
+            rgb(var(--color-bg-rgb) / 50%),
+            var(--scrim) 6rem
+          );
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          column-gap: 2.5rem;
+        }
+
+        .artist-stage {
+          display: contents;
+        }
+
+        .artist-stage__eyebrow {
+          grid-area: 2 / 1;
+          align-self: end;
+          font-size: min(0.8rem, calc((50vw - var(--gutter) - 1.25rem) / 28.8));
+        }
+
+        .artist-stage__name {
+          grid-area: 3 / 1;
+          align-self: center;
+          margin-top: 0;
+          font-size: calc((50vw - var(--gutter) - 1.25rem) / 5.35);
+        }
+
+        .artist-stage__tagline {
+          grid-area: 4 / 1;
+          margin: 0;
+          font-size: 1.0625rem;
+        }
+
+        /* Text links on a line of their own, so they do not read as part of the song list */
+        .artist-stage > .sky-console {
+          position: static;
+          grid-area: 1 / 2;
+          justify-self: end;
+          gap: 1.25rem;
+          margin-bottom: 0.5rem;
+        }
+
+        .sky-console__btn,
+        .sky-console__btn--shift,
+        .sky-console__btn:hover {
+          padding: 0;
+          text-decoration: underline;
+          text-decoration-color: rgb(var(--color-accent-rgb) / 65%);
+          text-underline-offset: 0.25em;
+          background: none;
+          border: 0;
+          box-shadow: none;
+        }
+
+        .releases-label {
+          grid-area: 2 / 2;
+          margin: 0;
+        }
+
+        .releases-strip {
+          grid-area: 3 / 2;
+          margin: 0;
+        }
+
+        .blog-panel.cosmic-glass {
+          grid-area: 4 / 2;
+          margin: 0;
         }
       }
 
@@ -715,6 +1081,36 @@ const posts = (await getCollection("blog"))
     </a>
     <!-- The live sky -->
     <SpaceBackground />
+    <div id="cookie-message" role="status" aria-live="polite" aria-label="Cookie notice" hidden>
+      <span class="cookie-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          ></circle>
+          <circle cx="8" cy="9" r="1.5"></circle>
+          <circle cx="15" cy="8" r="1.2"></circle>
+          <circle cx="10" cy="14" r="1.3"></circle>
+          <circle cx="16" cy="14" r="1"></circle>
+        </svg>
+      </span>
+      <div class="cookie-body">
+        <p class="cookie-title">No cookies from us</p>
+        <p>
+          This site sets no cookies and runs no analytics. The music player is embedded from
+          Bandcamp, which may set its own cookies when it loads.
+        </p>
+        <div class="cookie-actions">
+          <button type="button" class="cookie-dismiss" data-cookie-dismiss>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
     <main class="content-wrapper stage" id="main-content">
       <div class="stage-grid">
         <section class="artist-stage" aria-label="Simon Lowes">
@@ -728,6 +1124,9 @@ const posts = (await getCollection("blog"))
           </h1>
           <p class="artist-stage__tagline">
             Melodic, guitar-driven songs written in the space after midnight.
+          </p>
+          <p class="releases-label" aria-hidden="true">
+            Choose a song to play
           </p>
           <ul class="releases-strip" aria-label="Releases to load in the player">
             {SONGS.map((song, idx) => (
@@ -774,7 +1173,10 @@ const posts = (await getCollection("blog"))
         <section id="blog-slot" class="blog-panel cosmic-glass" aria-label="Blog">
           <header class="blog-panel__header">
             <span class="blog-panel__kicker">Dispatches</span>
-            <h2 class="blog-panel__title">Blog</h2>
+            <h2 class="blog-panel__title">
+              <span class="blog-panel__wide">Blog</span>
+              <span class="blog-panel__compact">Latest post</span>
+            </h2>
             <p class="blog-panel__subtitle">Latest updates and notes.</p>
           </header>
 
@@ -809,37 +1211,6 @@ const posts = (await getCollection("blog"))
       </div>
     </main>
     <BandcampPlayer />
-    <div id="cookie-message" role="status" aria-live="polite" aria-label="Cookie notice" hidden>
-      <span class="cookie-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <circle
-            cx="12"
-            cy="12"
-            r="10"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          ></circle>
-          <circle cx="8" cy="9" r="1.5"></circle>
-          <circle cx="15" cy="8" r="1.2"></circle>
-          <circle cx="10" cy="14" r="1.3"></circle>
-          <circle cx="16" cy="14" r="1"></circle>
-        </svg>
-      </span>
-      <div class="cookie-body">
-        <p class="cookie-title">No cookies from us</p>
-        <p>
-          This site sets no cookies and runs no analytics. The music player is embedded from
-          Bandcamp, which may set its own cookies when it loads.
-        </p>
-        <div class="cookie-actions">
-          <button type="button" class="cookie-dismiss" data-cookie-dismiss>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
-
     <footer role="contentinfo">
       <div class="footer-dock">
         <SocialLinks />

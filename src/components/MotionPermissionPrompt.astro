@@ -143,22 +143,38 @@
     background: rgb(255 255 255 / 8%);
   }
 
-  /* Smaller screens - stack vertically */
-  @media (max-width: 400px) {
-    .motion-prompt {
-      flex-direction: column;
-      gap: 12px;
-      padding: 16px;
+  /* Compact shell (see style.css): in the page, above the sky, covering nothing */
+  @media (width < 860px), (height < 500px) {
+    .motion-prompt,
+    .motion-prompt.hiding {
+      position: relative;
+      inset: auto;
+      align-self: stretch;
+      z-index: 2;
+      max-width: none;
+      padding: calc(0.5rem + env(safe-area-inset-top)) var(--gutter) 0.5rem;
+      transform: none;
+      background: var(--color-bar);
+      border: 0;
+      border-bottom: 1px solid rgb(var(--color-highlight-rgb) / 12%);
+      border-radius: 0;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
 
-    .motion-actions {
-      margin-left: 0;
-      width: 100%;
-      justify-content: center;
+    .motion-icon {
+      display: none;
     }
 
-    .motion-btn-primary {
-      flex: 1;
+    .motion-title,
+    .motion-subtitle {
+      white-space: normal;
+    }
+
+    .motion-btn {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 
@@ -219,17 +235,31 @@
 
     if (!needsPrompt) return;
 
+    // One notice at a time: wait for a visit on which the cookie notice is already gone
+    const cookies = document.getElementById("cookie-message");
+    if (cookies && !hasStorageFlag("cookie_notice_dismissed")) return;
+
+    // On the compact shell it stands in the page, so coming and going moves what is
+    // under it: only on the homepage, whose open sky gives way, at once and until answered
+    const inPage = window.matchMedia("(max-width: 859.98px), (max-height: 499.98px)").matches;
+    if (inPage && !document.querySelector(".stage")) return;
+
     prompt.dataset.bound = "true";
 
     // Show prompt with a slight delay for smoother appearance
-    const showTimeout = setTimeout(() => {
-      prompt.classList.add("visible");
-    }, 1500);
+    const showTimeout = setTimeout(
+      () => {
+        prompt.classList.add("visible");
+      },
+      inPage ? 0 : 1500
+    );
 
     // Auto-hide after 15 seconds
-    const autoHideTimeout = setTimeout(() => {
-      hidePrompt();
-    }, 15000);
+    const autoHideTimeout = inPage
+      ? undefined
+      : setTimeout(() => {
+          hidePrompt();
+        }, 15000);
 
     function hidePrompt(): void {
       if (prompt) {

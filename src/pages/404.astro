@@ -156,6 +156,55 @@ const description = "The page you're looking for doesn't exist.";
         outline-offset: 3px;
       }
 
+      /* Compact shell (see style.css): no card, and no player to leave room for */
+      @media (width < 860px), (height < 500px) {
+        .error-page {
+          min-height: 100svh;
+          justify-content: flex-start;
+          padding: var(--top-inset) 0 env(safe-area-inset-bottom);
+        }
+
+        /* Inside its ring at every size */
+        .error-page__code {
+          font-size: 4rem;
+        }
+
+        .error-card.cosmic-glass {
+          flex: 1 0 auto;
+          justify-content: center;
+          max-width: none;
+          padding: 2.5rem var(--gutter) 1.5rem;
+          background: var(--scrim);
+          border-radius: 0;
+        }
+      }
+
+      /* On its side: the number beside the words */
+      @media (height < 500px) and (width >= 600px) {
+        .error-card.cosmic-glass {
+          display: grid;
+          grid-template-columns: 1fr 1.3fr;
+          column-gap: 2.5rem;
+          align-content: center;
+          align-items: center;
+          text-align: left;
+        }
+
+        .error-reticle {
+          grid-row: 1 / 5;
+          margin: 0;
+        }
+
+        .error-card > :not(.error-reticle) {
+          grid-column: 2;
+          justify-self: start;
+        }
+
+        .error-page__description {
+          margin-bottom: 1rem;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .error-page__link {
           transition: none;
@@ -199,6 +248,9 @@ const description = "The page you're looking for doesn't exist.";
     <footer role="contentinfo">
       <div class="footer-dock">
         <SkyCredit />
+        <button type="button" class="sky-pause" data-cosmos-toggle disabled>
+          Pause sky
+        </button>
       </div>
     </footer>
     <script>

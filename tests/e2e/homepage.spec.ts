@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test.describe("Homepage", () => {
   test.beforeEach(async ({ page }) => {
@@ -35,7 +35,7 @@ test.describe("Homepage", () => {
     await expect(blogPanel).toBeVisible();
 
     const blogTitle = page.locator(".blog-panel__title");
-    await expect(blogTitle).toHaveText("Blog");
+    await expect(blogTitle).toHaveText("Blog", { useInnerText: true });
   });
 
   test("should have footer with social links", async ({ page }) => {
@@ -58,32 +58,158 @@ test.describe("Homepage", () => {
   });
 });
 
-test("the name starts below the player, whatever the window's shape", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("cookie_notice_dismissed", "true"));
-  for (const [width, height] of [
-    [320, 568],
-    [390, 844],
-    [844, 390],
-    [932, 430], // a large phone on its side: two columns, taller than the window
-    [956, 440],
-    [1024, 500],
-    [1440, 900],
+test.describe("the first screen", () => {
+  test.beforeEach(({ page }) =>
+    page.addInitScript(() => localStorage.setItem("cookie_notice_dismissed", "true"))
+  );
+  const box = (page: Page, selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      // Where it is laid out, not where its entrance animation has got to
+      document.getAnimations().forEach((animation) => animation.finish());
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+      return { top, bottom, left, right };
+    });
+
+  test("on desktop the name starts below the player", async ({ page }) => {
+    for (const [width, height] of [
+      [860, 500],
+      [1024, 500],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      const player = await box(page, "#bandcamp-player");
+      const eyebrow = await box(page, ".artist-stage__eyebrow");
+      expect(eyebrow.top, `${width}x${height}`).toBeGreaterThanOrEqual(player.bottom);
+    }
+  });
+
+  // The window with the browser's own bars showing. Smaller ones than these scroll.
+  for (const [device, width, height] of [
+    ["iPhone SE", 375, 553],
+    ["a small Android phone", 360, 640],
+    ["iPhone 15", 393, 659],
+    ["iPhone 13 Pro Max", 428, 735],
+    ["a phone on its side", 844, 340],
+    ["a large phone on its side", 932, 370],
+    ["iPad mini", 744, 1026],
   ] as const) {
-    await page.setViewportSize({ width, height });
-    await page.goto("/");
-    const [player, eyebrow, name] = await Promise.all(
-      ["#bandcamp-player", ".artist-stage__eyebrow", ".artist-stage__name"].map((selector) =>
-        page.locator(selector).evaluate((element) => {
-          // Where it is laid out, not where its entrance animation has got to
-          document.getAnimations().forEach((animation) => animation.finish());
-          const { top, bottom } = element.getBoundingClientRect();
-          return { top, bottom };
-        })
-      )
-    );
-    expect(eyebrow!.top, `${width}x${height}`).toBeGreaterThanOrEqual(player!.bottom);
-    expect(name!.top, `${width}x${height}`).toBeGreaterThan(eyebrow!.top);
+    for (const letters of ["as here", "a little wider"]) {
+      test(`shows everything at once on ${device}, nothing covered, letters ${letters}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto("/");
+        if (letters !== "as here") {
+          // Devices space the same font differently: 1% more once wrapped the tagline on CI
+          await page.addStyleTag({ content: "body { letter-spacing: 0.02em }" });
+        }
+        const player = await box(page, "#bandcamp-player");
+        for (const selector of [
+          ".sky-console",
+          ".artist-stage__eyebrow",
+          ".artist-stage__name",
+          ".artist-stage__tagline",
+          ".releases-strip",
+          ".blog-panel",
+          "footer nav",
+          ".sky-credit",
+        ]) {
+          const { top, bottom, left, right } = await box(page, selector);
+          expect(top, selector).toBeGreaterThanOrEqual(0);
+          expect(bottom, selector).toBeLessThanOrEqual(player.top);
+          // The icons' tap areas reach a little into the margin
+          expect(left, selector).toBeGreaterThanOrEqual(8);
+          expect(right, selector).toBeLessThanOrEqual(width - 8);
+        }
+        const buttons = page.locator(".sky-console button, .releases-strip button, .blog-panel a");
+        for (const button of await buttons.all()) {
+          expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      });
+    }
   }
+
+  test("the line above the name stays one line in a wider monospace font", async ({ page }) => {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [667, 375],
+      [844, 340],
+      [932, 370],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      // Phones bring their own monospace font. Extra spacing stands in for the widest,
+      // about 0.05em a letter more than the usual 0.6em
+      await page.addStyleTag({
+        content: ".artist-stage__eyebrow { letter-spacing: 0.098em !important }",
+      });
+      const { top, bottom } = await box(page, ".artist-stage__eyebrow");
+      expect(bottom - top, `${width}x${height}`).toBeLessThan(26);
+    }
+  });
+
+  test("a long blog title is cut short, not the page made wider", async ({ page }) => {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [667, 375],
+      [844, 390],
+      [768, 1024],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      await page
+        .locator(".blog-panel__item a")
+        .first()
+        .evaluate((link) => {
+          link.textContent =
+            "Recording Slow Motion: the guitars after midnight, the long takes and the last mix";
+        });
+      const at = `${width}x${height}`;
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBe(width);
+      const title = await box(page, ".blog-panel__item a");
+      const more = await box(page, ".blog-panel__more a");
+      expect(title.right, at).toBeLessThanOrEqual(more.left);
+      expect(more.right, at).toBeLessThanOrEqual(width - 16);
+    }
+  });
+
+  test("much larger text wraps, and nothing runs off the side", async ({ page }) => {
+    await page.addInitScript(() => {
+      addEventListener("DOMContentLoaded", () => {
+        document.documentElement.style.fontSize = "32px";
+      });
+    });
+    for (const [width, height] of [
+      [390, 844],
+      [744, 1026],
+      [844, 390],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      for (const path of ["/", "/blog/", "/no-such-page/"]) {
+        await page.goto(path);
+        const over = await page.evaluate(() =>
+          [...document.querySelectorAll("main *, footer *")]
+            .filter((e) => e.getBoundingClientRect().width > 0)
+            .filter((e) => e.getBoundingClientRect().right > innerWidth + 1)
+            .map((e) => e.className || e.tagName)
+        );
+        expect(over, `${path} at ${width}x${height}`).toEqual([]);
+      }
+    }
+  });
+
+  test("a smaller phone scrolls, and everything comes clear of the player", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 454 });
+    await page.goto("/");
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const player = await box(page, "#bandcamp-player");
+    expect((await box(page, ".sky-credit")).bottom).toBeLessThanOrEqual(player.top);
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
 });
 
 test("each page's stylesheet address changes with its contents", async ({ page }) => {

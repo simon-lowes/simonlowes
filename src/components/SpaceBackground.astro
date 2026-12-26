@@ -46,6 +46,13 @@ import MotionPermissionPrompt from "./MotionPermissionPrompt.astro";
     }
   }
 
+  /* The compact shell's poster: the nebula high and bright, over a page that brings its own scrim */
+  @media (width < 860px) and (max-aspect-ratio: 1 / 1) {
+    .sky {
+      --sky-still-image: url("/sky/still-poster.webp");
+    }
+  }
+
   /* A phone held sideways: the text reaches further across, so the nebula sits further right */
   @media (width < 860px) and (min-aspect-ratio: 1 / 1) {
     .sky {

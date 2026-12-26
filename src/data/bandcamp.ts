@@ -88,9 +88,9 @@ export function playerLabel(song: Song): string {
 
 /** Bandcamp's two full-width embed sizes and their fixed heights in px. */
 export const BANDCAMP_PLAYER_HEIGHTS = {
-  /** Artwork thumbnail, title, play button and seek bar. Used from 768px. */
+  /** Artwork thumbnail, title, play button and seek bar. Used on desktop. */
   large: 120,
-  /** A single strip: play button, title and seek bar. Used below 768px. */
+  /** A single strip: play button, title and seek bar. Used on phones and small tablets. */
   small: 42,
 } as const;
 
