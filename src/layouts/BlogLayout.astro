@@ -159,9 +159,35 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
         }
       }
 
-      @media (width < 600px) {
-        .blog-container {
-          border-radius: 16px;
+      /* Compact shell (see style.css): no card and no inner scroller, just the page */
+      @media (width < 860px), (height < 500px) {
+        .blog-content-wrapper {
+          position: relative;
+          inset: auto;
+          z-index: 1;
+          flex: 1 0 auto;
+          justify-content: flex-start;
+          padding: calc(0.5rem + var(--top-inset)) var(--gutter) 1.5rem;
+          overflow: visible;
+          background: var(--scrim); /* the footer carries on with the same */
+        }
+
+        .blog-container.cosmic-glass {
+          width: 100%;
+          max-width: none;
+          max-height: none;
+          padding: 0;
+          overflow: visible;
+          border-radius: 0;
+          scroll-timeline-name: none;
+        }
+
+        .blog-container > .blog-progress {
+          position: fixed;
+          top: 0;
+          margin: 0;
+          border-radius: 0;
+          animation-timeline: scroll(root);
         }
       }
     </style>
@@ -187,6 +213,9 @@ const fullCanonicalUrl = canonicalUrl || new URL(Astro.url.pathname, siteUrl).hr
       <div class="footer-dock">
         <SocialLinks />
         <SkyCredit />
+        <button type="button" class="sky-pause" data-cosmos-toggle disabled>
+          Pause sky
+        </button>
       </div>
     </footer>
 

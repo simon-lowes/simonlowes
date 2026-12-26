@@ -452,11 +452,13 @@ test.describe("Picking a song on the homepage", () => {
     ]);
   });
 
-  test("the bar hugs Bandcamp's player instead of stretching past it", async ({ page }) => {
+  test("on desktop the bar hugs Bandcamp's player instead of stretching past it", async ({
+    page,
+  }) => {
     await workingBandcamp(page);
     await open(page);
     await expect(bar(page)).toHaveClass(/is-loaded/);
-    for (const width of [1920, 1440, 1024, 768, 390, 320]) {
+    for (const width of [1920, 1440, 1024, 860]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(bar(page)).toHaveClass(/is-loaded/);
       await expect(embed(page)).toBeVisible();
@@ -567,12 +569,90 @@ test.describe("Picking a song on the homepage", () => {
     await expectSelected(page, "False Light");
   });
 
+  test("on phones and small tablets the bar runs along the bottom, edge to edge", async ({
+    page,
+  }) => {
+    await workingBandcamp(page);
+    await open(page);
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [859, 1100],
+      [844, 390],
+      [1000, 499],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(embed(page)).toHaveAttribute("src", /size=small\//);
+      await expect(bar(page)).toHaveClass(/is-loaded/);
+      const outer = (await bar(page).boundingBox())!;
+      const inner = (await embed(page).boundingBox())!;
+      const at = `${width}x${height}`;
+      expect([outer.x, outer.width], at).toEqual([0, width]);
+      expect(outer.y + outer.height, at).toBeCloseTo(height, 0);
+      expect(outer.height, at).toBeLessThanOrEqual(60);
+      expect(inner.height, at).toBe(42);
+      expect(Math.abs(inner.x + inner.width / 2 - width / 2), at).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("turning a phone leaves a playing song alone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await workingBandcamp(page);
+    await open(page);
+    await pick(page, "Slowburner").click();
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+    let loads = 0;
+    page.on("request", (request) => {
+      if (/EmbeddedPlayer/.test(request.url())) loads++;
+    });
+    for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+      [932, 430],
+      [430, 932],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+      await expect(bar(page)).toHaveClass(/is-loaded/);
+    }
+    expect(loads).toBe(0);
+    await expectSelected(page, "Slowburner");
+  });
+
+  test("turning an iPad leaves a playing song alone", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 820, height: 1106 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    await workingBandcamp(page);
+    await open(page);
+    await pick(page, "Slowburner").click();
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+    let loads = 0;
+    page.on("request", (request) => {
+      if (/EmbeddedPlayer/.test(request.url())) loads++;
+    });
+    for (const [width, height] of [
+      [1180, 746],
+      [820, 1106],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+      await expect(bar(page)).toHaveClass(/is-loaded/);
+      expect((await embed(page).boundingBox())!.height).toBe(42);
+    }
+    expect(loads).toBe(0);
+    await context.close();
+  });
+
   test("phones get the small embed, and a size change keeps the song", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await workingBandcamp(page);
     await open(page);
     for (const button of await page.locator(".releases-strip button").all()) {
-      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await pick(page, "False Light").click();
     await expect(embed(page)).toHaveAttribute("src", /track=2447536455\/size=small\//);
@@ -592,9 +672,7 @@ test.describe("Picking a song on the homepage", () => {
       slug
     );
 
-  test("turning a phone while the relay is being asked does not lose the relay", async ({
-    page,
-  }) => {
+  test("a size change while the relay is being asked does not lose the relay", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.route("https://bandcamp.com/**", (route) => stub(route, ""));
     // Slow to fail, so a check begun by the turn would end after the relay loads
@@ -612,7 +690,7 @@ test.describe("Picking a song on the homepage", () => {
     await open(page);
     await pickAtOnce(page, "slowburner");
     await expect.poll(() => asked).toBe(1);
-    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize({ width: 1024, height: 844 });
 
     const relayed =
       /^https:\/\/player\.simonlowes\.com\/EmbeddedPlayer\/album=3460261596\/size=large\//;

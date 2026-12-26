@@ -12,8 +12,10 @@
  * shows a facade: the release title and a link to Bandcamp. The facade fades
  * out the moment the embed is ready, so the bar never flashes empty.
  *
- * From 768px the large embed (120px, artwork thumbnail) is used; below that
- * the small 42px strip. The script picks the size with the same media query
+ * Computers, and touch screens at least 860px both ways, get the large embed (120px,
+ * artwork thumbnail); phones and tablets the 42px strip, whichever way up they are, so
+ * turning one never reloads a playing song. Windows at least 860px wide and 500px tall
+ * have the bar at the top, smaller ones along the bottom. The script picks the size with the same media query
  * the CSS uses, so the iframe height always matches the frame.
  *
  * Order of preference: Bandcamp's own embed; the same player relayed through
@@ -576,21 +578,65 @@ const nativeLabel = `Site player: ${artistName}`;
     color: var(--color-accent);
   }
 
+  /* Phones and small tablets: edge to edge along the bottom, solid, so nothing shows
+     through or beside it. Its height is --bar-h in style.css. */
+  @media (width < 860px), (height < 500px) {
+    .bc-player,
+    .bc-player.is-loaded {
+      top: auto;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      max-width: none;
+      padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom));
+      transform: none;
+      background: var(--color-bar);
+      border: 0;
+      border-top: 1px solid rgb(var(--color-highlight-rgb) / 12%);
+      border-radius: 0;
+      box-shadow: none;
+
+      /* As --color-bar says; with Bandcamp's own solid strip on it, the bar needs more than
+         its colour (tests/e2e/sky.spec.ts looks for the band) */
+      opacity: 0.996;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
+    .bc-player__buy {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25em;
+      min-height: 40px;
+    }
+
+    /* Bandcamp's strip stops at 700px */
+    .bc-player__frame {
+      max-width: 700px;
+      margin: 0 auto;
+    }
+  }
+
   @media (width >= 480px) {
     .bc-player__cta-long {
       display: inline;
     }
   }
 
-  /* Desktop: the large embed with artwork, and a roomier facade to match */
-  @media (width >= 768px) {
+  /* A bar at the top. Bandcamp's players stop at 700px, so it hugs them: the player
+     plus this bar's own padding and border, not the page's content width */
+  @media (width >= 860px) and (height >= 500px) {
     .bc-player {
-      --bc-h: 120px;
-
-      /* Bandcamp's large player stops at 700px, so the bar hugs it: the player
-         plus this bar's own padding and border, not the page's content width */
       max-width: calc(700px + 2 * 0.625rem + 2px);
       padding: 0.625rem;
+    }
+  }
+
+  /* The large embed with artwork, and a roomier facade to match */
+  @media (width >= 860px) and (height >= 500px) and (hover: hover),
+    (width >= 860px) and (height >= 860px) {
+    .bc-player {
+      --bc-h: 120px;
     }
 
     .bc-player__facade {
@@ -683,8 +729,10 @@ const nativeLabel = `Site player: ${artistName}`;
   import { PLAYER_ID, SONG_REQUEST, publishSong } from "../lib/song-picker";
   import type { SongEventDetail } from "../lib/song-picker";
 
-  /** Must match the `width >= 768px` breakpoint that sets --bc-h above. */
-  const LARGE_QUERY = "(min-width: 768px)";
+  /** Must match the media query that sets --bc-h above. */
+  const LARGE_QUERY =
+    "(min-width: 860px) and (min-height: 500px) and (hover: hover), " +
+    "(min-width: 860px) and (min-height: 860px)";
 
   /**
    * Bandcamp's player is HTML from bandcamp.com whose script, styles and

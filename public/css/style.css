@@ -151,6 +151,11 @@ body {
   scrollbar-color: rgb(var(--color-accent-rgb) / 28%) transparent;
 }
 
+/* Under the sky (z-index -1): what a phone shows past the ends of the page and around it */
+html {
+  background: var(--color-bg-primary);
+}
+
 body {
   font-family: var(--font-sans);
   color: var(--color-text-primary);
@@ -569,30 +574,181 @@ footer nav ul li a .social-icon {
   }
 }
 
-/* ----- Phones on their side: links and credit in one row, to leave room for the page ----- */
-@media (height < 480px) and (width >= 640px) {
+/* =============================================
+   Compact shell: phones and small tablets, upright or on their side.
+   The page scrolls like any page. Only the player stays put, as a slim bar at the
+   bottom (BandcampPlayer.astro); everything else is type and hairlines on the sky.
+   The same query is in this file twice, and in BandcampPlayer, index, blog/index,
+   BlogLayout, 404 and MotionPermissionPrompt (styles and script); its 860px also in
+   SpaceBackground and sky/layout.ts. Change them together.
+   ============================================= */
+@media (width < 860px), (height < 500px) {
+  :root {
+    --content-w: 1;
+    --color-text-muted: rgb(
+      var(--color-text-rgb) / 92%
+    ); /* straight on the sky: no card behind it */
+
+    /* Full-width bars and notices. Never quite solid: Chromium skips what a solid strip
+       hides of the sky's canvas, but at the opposite edge, and leaves a black band there. */
+    --color-bar: rgb(18 19 27 / 99%);
+    --scrim: rgb(var(--color-bg-rgb) / 66%); /* under text; measured, see "The sky" in CLAUDE.md */
+    /* Bandcamp's strip stops at 700px: on wider screens the whole page keeps to its edges */
+    --gutter: max(
+      1.25rem,
+      (100vw - 700px) / 2,
+      env(safe-area-inset-left),
+      env(safe-area-inset-right)
+    );
+
+    /* Whatever is first on the page keeps clear of a notch: a notice, if one is showing */
+    --top-inset: env(safe-area-inset-top);
+
+    /* The player bar: Bandcamp's 42px strip, 8px above and below, a hairline */
+    --bar-h: calc(59px + env(safe-area-inset-bottom));
+  }
+
+  html {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    scroll-padding-block: 1rem calc(var(--bar-h) + 1rem);
+  }
+
+  body:has(> #cookie-message:not([hidden]), > .motion-prompt.visible) {
+    --top-inset: 0px;
+  }
+
+  /* No glass cards here: the text stands on the sky, over the page's scrim. Set in this
+     file because the build drops half of a component's `backdrop-filter: none`. */
+  .cosmic-glass,
+  .cosmic-glass:hover {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .cosmic-glass::before,
+  .cosmic-glass::after {
+    display: none;
+  }
+
+  /* The body must not become a scroller of its own, or a phone's address bar never shrinks */
+  body {
+    position: relative;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+    overflow: visible;
+    overflow-x: clip;
+    padding-bottom: var(--bar-h);
+  }
+
+  footer {
+    position: static;
+    z-index: 1;
+    width: 100%;
+    max-width: none;
+    padding: 0.25rem var(--gutter) 0.75rem;
+    transform: none;
+    pointer-events: auto;
+    background: var(--scrim);
+  }
+
   .footer-dock {
-    flex-direction: row;
-    gap: 0.75rem;
-    padding-block: 0.25rem;
+    width: 100%;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0 1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
-  .footer-dock .sky-credit {
-    padding-block: 0.15rem;
-  }
-
-  /* The links keep their 44px each and no more, so the credit fits on two lines */
-  .footer-dock nav {
-    flex: none;
-  }
-
+  /* The first icon's drawing, not its tap area, lines up with the text above */
   footer nav ul {
+    flex-wrap: wrap; /* only with much larger text */
+    justify-content: space-between;
     gap: 0;
+    margin-inline: -0.65rem;
   }
 
   footer nav ul li a {
-    padding-inline: 0.35rem;
+    padding: 0.5rem;
   }
+
+  footer nav ul li a .social-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* Names for a mouse; to a finger they are only something wider than the page */
+  footer nav ul li a[data-label]::after {
+    display: none;
+  }
+
+  .footer-dock nav {
+    flex: 1 0 100%;
+  }
+
+  .footer-dock p.sky-credit {
+    flex: 1;
+    padding: 0.25rem 0;
+    text-align: left;
+  }
+
+  .footer-dock .sky-pause {
+    display: block;
+  }
+}
+
+/* Room for the links and the credit side by side, in the page's two halves */
+@media (600px <= width < 860px), (height < 500px) and (width >= 600px) {
+  .footer-dock nav {
+    flex: 0 0 calc(50% + 0.25rem);
+  }
+
+  footer nav ul {
+    justify-content: flex-start;
+  }
+
+  .footer-dock p.sky-credit {
+    padding: 0;
+  }
+}
+
+/* "Pause sky" for pages without the homepage's console */
+.sky-pause {
+  display: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0;
+  color: rgb(var(--color-highlight-rgb) / 84%);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--color-accent-rgb) / 65%);
+  text-underline-offset: 0.25em;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.sky-pause:disabled {
+  opacity: 0.5;
+}
+
+.sky-pause:focus-visible {
+  outline: 2px solid rgb(var(--color-highlight-rgb));
+  outline-offset: 2px;
 }
 
 /* =============================================
@@ -941,6 +1097,71 @@ footer nav ul li a .social-icon {
   color: var(--color-text-secondary);
   line-height: 1.5;
   text-wrap: pretty;
+}
+
+/* Compact: finger-sized links, and hairlines in place of boxes */
+@media (width < 860px), (height < 500px) {
+  .blog-nav {
+    margin-bottom: 1.25rem;
+    padding-bottom: 0;
+    border-bottom-color: rgb(var(--color-highlight-rgb) / 16%);
+  }
+
+  .blog-nav a {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+
+  .blog-nav--footer {
+    margin: 2rem 0 0;
+    padding-top: 0.25rem;
+  }
+
+  .blog-header__title {
+    font-size: clamp(2.4rem, 1.6rem + 3.6vw, 3.25rem);
+    overflow-wrap: anywhere;
+  }
+
+  .blog-list {
+    gap: 0;
+    border-top: 1px solid rgb(var(--color-highlight-rgb) / 16%);
+  }
+
+  .blog-list__link,
+  .blog-list__link:hover {
+    padding: 1.1rem 0;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid rgb(var(--color-highlight-rgb) / 16%);
+    border-radius: 0;
+    transform: none;
+  }
+
+  .blog-list__title {
+    font-size: 1.35rem;
+    overflow-wrap: anywhere;
+  }
+
+  .blog-list__date {
+    font-family: var(--font-sans);
+    font-size: 0.9rem;
+    letter-spacing: 0;
+  }
+}
+
+@media (height < 500px) {
+  .blog-nav {
+    margin-bottom: 0.75rem;
+  }
+
+  .blog-header {
+    margin-bottom: 1rem;
+  }
+
+  .blog-header__title {
+    margin-bottom: 0.35rem;
+    font-size: 2.1rem;
+  }
 }
 
 /* ----- Accessibility: Reduced Motion, High Contrast & Forced Colors ----- */

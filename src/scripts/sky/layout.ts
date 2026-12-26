@@ -42,14 +42,22 @@ export function textOverreach(width: number): number {
   return Math.min(0.31, Math.max(0, 0.25 + 305 / width - TEXT_REACH));
 }
 
+/**
+ * Upright windows narrower than this show the homepage as a poster: open sky on top,
+ * text low over a scrim of its own (the compact shell in style.css). So the nebula sits
+ * high and bright, and nothing is held back for a headline.
+ */
+const POSTER_WIDTH = 860;
+
 /** The composition for a window of this width / height, this many CSS pixels wide. */
 export function skyLayout(aspect: number, width: number): SkyLayout {
   const portrait = aspect < 1;
+  const poster = portrait && width < POSTER_WIDTH;
   const over = portrait ? 0 : textOverreach(width);
-  const gasH = portrait ? 0.62 : Math.max(0.74, (aspect * 0.69) / GAS_SHAPE);
+  const gasH = poster ? 0.72 : portrait ? 0.62 : Math.max(0.74, (aspect * 0.69) / GAS_SHAPE);
   const gasW = gasH * GAS_SHAPE;
   const core = portrait
-    ? ([0, 0.14] as const)
+    ? ([0, poster ? 0.22 : 0.14] as const)
     : ([Math.min(0.22, aspect * 0.1375) + over * aspect * 0.7, 0.09] as const); // clear of the text
   const ridgeW = portrait ? 0.8 : Math.max(0.8, aspect * 0.5);
   const veilH = Math.max(0.72, (aspect * 0.72) / VEIL_SHAPE);
@@ -65,11 +73,15 @@ export function skyLayout(aspect: number, width: number): SkyLayout {
     ],
     veil: [0, 0, veilH * VEIL_SHAPE, veilH],
     core,
-    textArea: portrait ? [0.42, 0.64, 0.95, 0.34] : [0.33, 0.5, 0.24, 0.37],
+    textArea: poster
+      ? [0.5, 0.2, 0.95, 0.24]
+      : portrait
+        ? [0.42, 0.64, 0.95, 0.34]
+        : [0.33, 0.5, 0.24, 0.37],
     textHold: [over, over], // the full width of the text, and the height it scrolls through
     textLimit: portrait ? [6.5, 0.45] : [13, 0.34],
     textCeiling: 0.32,
-    exposure: portrait ? 0.72 : 0.8,
+    exposure: portrait && !poster ? 0.72 : 0.8,
   };
 }
 

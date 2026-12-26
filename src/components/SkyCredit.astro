@@ -47,6 +47,14 @@
     white-space: nowrap;
   }
 
+  /* Compact shell (see style.css): unless a phone's larger text makes it longer than one */
+  @media (width < 860px), (height < 500px) {
+    .sky-credit span {
+      display: inline-block;
+      white-space: normal;
+    }
+  }
+
   .sky-credit a {
     position: relative;
     color: rgb(var(--color-highlight-rgb) / 94%);

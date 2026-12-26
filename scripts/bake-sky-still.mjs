@@ -17,7 +17,8 @@ const out = fileURLToPath(new URL("../public/sky/", import.meta.url));
 // WebP: a browser that cannot decode the live sky's AVIF pictures is one that needs these
 const stills = [
   { file: "still.webp", width: 1920, height: 1200, scale: 1, quality: 62 },
-  { file: "still-phone.webp", width: 390, height: 844, scale: 2, quality: 60 },
+  { file: "still-phone.webp", width: 860, height: 1200, scale: 1, quality: 60 }, // upright, 860px and wider
+  { file: "still-poster.webp", width: 390, height: 844, scale: 2, quality: 60 }, // upright phones and tablets
   { file: "still-phone-wide.webp", width: 780, height: 390, scale: 2, quality: 60 },
 ];
 
