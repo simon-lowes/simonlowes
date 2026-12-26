@@ -95,9 +95,9 @@ describe("QualityManager probe", () => {
     const changes = [];
     manager.onConfigChange((config) => changes.push(config.targetFps));
 
-    // 60-frame window at 20 fps (HIGH targets 60), after the settling frames
+    // Two 60-frame windows at 20 fps (HIGH targets 60), after the settling frames
     let t = 0;
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 132; i++) {
       manager.recordFrame(t);
       t += 50;
     }
@@ -152,6 +152,32 @@ describe("QualityManager probe", () => {
     t = play(manager, t + 600, 9, 250);
     play(manager, t, 100, 1000 / 60);
     expect(manager.getTier()).toBe(QualityTier._HIGH);
+  });
+
+  // A drop lasts for the rest of the visit, so what a page does now and then must not cause one
+  it.each([
+    ["a 300 ms gap", [300]],
+    ["a 500 ms gap", [500]],
+    ["a 900 ms gap", [900]],
+    ["two hitches in one second", [150, ...Array(20).fill(1000 / 60), 150]],
+    ["the frames after an in-site navigation", [183, 133, 100, 50, 50]],
+    ["a second of a busy page", Array(20).fill(50)],
+  ])("keeps the tier through %s", (_, gaps) => {
+    // Wherever in the probe's window it falls
+    for (let before = 12; before < 80; before += 7) {
+      const manager = new QualityManager(null);
+      let t = play(manager, 0, before, 1000 / 60);
+      for (const gap of gaps) manager.recordFrame((t += gap));
+      play(manager, t, 600, 1000 / 60);
+      expect(manager.getTier()).toBe(QualityTier._ULTRA); // and it still climbs
+    }
+  });
+
+  it("drops a tier that misses every other frame, steady though the rest are", () => {
+    const manager = new QualityManager(null);
+    let t = 0;
+    for (let i = 0; i < 160; i++) manager.recordFrame((t += i % 2 ? 1000 / 60 : 2000 / 60));
+    expect(manager.getTier()).toBe(QualityTier._MEDIUM);
   });
 
   it("does not wait for sixty frames when a device is very slow", () => {

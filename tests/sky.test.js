@@ -19,7 +19,13 @@ import {
   parallaxTarget,
   withinReach,
 } from "../src/scripts/sky/motion";
-import { gasSize, pixelRatioFor, skyLayout, textureSetFor } from "../src/scripts/sky/layout";
+import {
+  gasSize,
+  pixelRatioFor,
+  skyLayout,
+  textOverreach,
+  textureSetFor,
+} from "../src/scripts/sky/layout";
 import { buildStarField, visibleStars } from "../src/scripts/sky/stars";
 import { QualityTier, getAvailableTiers, getQualityPreset } from "../src/scripts/quality";
 
@@ -136,7 +142,19 @@ describe("Shift sky surge", () => {
       if (i) expect(Math.abs(speed - speeds[i - 1])).toBeLessThan(SURGE_PEAK.drift * 0.02);
       expect(speed).toBeGreaterThanOrEqual(SKY_SPEED - 1e-9);
     });
-    expect(surge.active).toBe(false);
+    expect(surge.level).toBe(0);
+  });
+
+  it("is over at once when cancelled, so a pause does not keep it for later", () => {
+    const surge = new SkySurge();
+    surge.press();
+    surge.advance(1.4);
+    expect(surge.level).toBeGreaterThan(0.9);
+    surge.cancel();
+    expect(surge.level).toBe(0);
+    expect(run(surge, 1, 1 / 60).drift).toBeCloseTo(SKY_SPEED, 6);
+    surge.press();
+    expect(run(surge, 4, 1 / 60).drift).toBeGreaterThan(50); // and can be pressed again
   });
 
   it("carries the sky equally far at any frame rate", () => {
@@ -162,7 +180,7 @@ describe("Shift sky surge", () => {
       last = surge.level;
     }
     for (let i = 0; i < 60 * SURGE_SECONDS + 1; i++) surge.advance(1 / 60);
-    expect(surge.active).toBe(false);
+    expect(surge.level).toBe(0);
   });
 });
 
@@ -196,6 +214,9 @@ describe("Pointer and tilt parallax", () => {
     for (const [w, h] of [
       [320, 568],
       [390, 844],
+      [568, 320],
+      [667, 375],
+      [844, 390],
       [768, 1024],
       [1024, 768],
       [1440, 900],
@@ -204,7 +225,7 @@ describe("Pointer and tilt parallax", () => {
       [3440, 1440],
     ]) {
       const aspect = w / h;
-      const layout = skyLayout(aspect);
+      const layout = skyLayout(aspect, w);
       for (const sx of signs)
         for (const sy of signs)
           for (const cx of signs)
@@ -245,6 +266,52 @@ describe("Pointer and tilt parallax", () => {
       return v;
     };
     expect(after(30)).toBeCloseTo(after(120), 6);
+  });
+});
+
+describe("Room for the text", () => {
+  /** How strongly the headline's limit holds at a point of the window, as in the shaders */
+  const heldAt = ({ textArea: [cx, cy, sx, sy], textHold: [hx, hy] }, x, y) => {
+    const tx = Math.max(Math.abs(x - cx) - hx, 0) / sx;
+    const ty = Math.max(Math.abs(y - cy) - hy, 0) / sy;
+    return Math.exp(-tx * tx - ty * ty);
+  };
+
+  it("is the approved composition on a desktop", () => {
+    for (const [w, h] of [
+      [1280, 720],
+      [1440, 900],
+      [2560, 1080],
+    ]) {
+      const layout = skyLayout(w / h, w);
+      expect(layout.textArea).toEqual([0.33, 0.5, 0.24, 0.37]);
+      expect(layout.textHold).toEqual([0, 0]);
+      expect(layout.core).toEqual([0.22, 0.09]);
+    }
+  });
+
+  it("covers the text on a phone held sideways, and moves the bright cavity past it", () => {
+    // Left and right end of the homepage text, measured in the page
+    for (const [w, h, left, right] of [
+      [568, 320, 45, 457],
+      [667, 375, 49, 461],
+      [844, 390, 102, 514],
+      [1024, 768, 137, 546],
+    ]) {
+      const layout = skyLayout(w / h, w);
+      for (const y of [0.25, 0.5, 0.75]) {
+        expect(heldAt(layout, left / w, y), `${w}x${h} left`).toBeGreaterThan(0.5);
+        expect(heldAt(layout, right / w, y), `${w}x${h} right`).toBeGreaterThan(0.5);
+      }
+      expect(0.5 + layout.core[0] / (w / h)).toBeGreaterThan(right / w);
+    }
+  });
+
+  it("changes without a jump as the window is resized", () => {
+    for (let w = 400; w < 1600; w++) {
+      expect(Math.abs(textOverreach(w) - textOverreach(w + 1))).toBeLessThan(0.002);
+    }
+    expect(textOverreach(3440)).toBe(0);
   });
 });
 

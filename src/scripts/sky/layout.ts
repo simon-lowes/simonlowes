@@ -16,6 +16,8 @@ export interface SkyLayout {
   core: readonly [number, number];
   /** Headline area to hold back: centre xy and spread xy as fractions of the screen */
   textArea: readonly [number, number, number, number];
+  /** Half width and half height of the part of it held back in full, before the fade */
+  textHold: readonly [number, number];
   /** How strongly: highlight compression, overall dimming */
   textLimit: readonly [number, number];
   /** Brightest the broad glow of the gas may be behind it, in linear light before exposure */
@@ -27,12 +29,28 @@ const GAS_SHAPE = 1.418; // width / height of the gas picture
 const RIDGE_SHAPE = 1.937;
 const VEIL_SHAPE = 1.87;
 
-/** The composition for a window of this width / height. */
-export function skyLayout(aspect: number): SkyLayout {
+/** Where the homepage text ends in a roomy landscape window, as a fraction of its width. */
+const TEXT_REACH = 0.49;
+
+/**
+ * How much further across than that the text reaches in a landscape window this many
+ * CSS pixels wide. The text keeps its size while the window narrows (and below 860 px
+ * the page is a single column), so on a phone held sideways it runs to about 70%.
+ * Fitted to the homepage; tests/e2e/sky.spec.ts measures the contrast it is there for.
+ */
+export function textOverreach(width: number): number {
+  return Math.min(0.31, Math.max(0, 0.25 + 305 / width - TEXT_REACH));
+}
+
+/** The composition for a window of this width / height, this many CSS pixels wide. */
+export function skyLayout(aspect: number, width: number): SkyLayout {
   const portrait = aspect < 1;
+  const over = portrait ? 0 : textOverreach(width);
   const gasH = portrait ? 0.62 : Math.max(0.74, (aspect * 0.69) / GAS_SHAPE);
   const gasW = gasH * GAS_SHAPE;
-  const core = portrait ? ([0, 0.14] as const) : ([Math.min(0.22, aspect * 0.1375), 0.09] as const);
+  const core = portrait
+    ? ([0, 0.14] as const)
+    : ([Math.min(0.22, aspect * 0.1375) + over * aspect * 0.7, 0.09] as const); // clear of the text
   const ridgeW = portrait ? 0.8 : Math.max(0.8, aspect * 0.5);
   const veilH = Math.max(0.72, (aspect * 0.72) / VEIL_SHAPE);
   return {
@@ -48,6 +66,7 @@ export function skyLayout(aspect: number): SkyLayout {
     veil: [0, 0, veilH * VEIL_SHAPE, veilH],
     core,
     textArea: portrait ? [0.42, 0.64, 0.95, 0.34] : [0.33, 0.5, 0.24, 0.37],
+    textHold: [over, over], // the full width of the text, and the height it scrolls through
     textLimit: portrait ? [6.5, 0.45] : [13, 0.34],
     textCeiling: 0.32,
     exposure: portrait ? 0.72 : 0.8,
@@ -104,6 +123,6 @@ export function textureSetFor(
   largeTextures: boolean
 ): TextureSet {
   if (!largeTextures) return "small";
-  const { gas: box } = skyLayout(gas.width / gas.height);
+  const { gas: box } = skyLayout(gas.width / gas.height, Infinity); // width moves it, no more
   return box[2] * 2 * gas.height > SMALL_GAS_WIDTH * 0.9 ? "large" : "small";
 }

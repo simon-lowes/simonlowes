@@ -764,15 +764,11 @@ const posts = (await getCollection("blog"))
               type="button"
               class="sky-console__btn sky-console__btn--shift"
               data-cosmos-shift
+              disabled
             >
               Shift sky
             </button>
-            <button
-              type="button"
-              class="sky-console__btn"
-              data-cosmos-toggle
-              aria-label="Pause animated starfield"
-            >
+            <button type="button" class="sky-console__btn" data-cosmos-toggle disabled>
               Pause sky
             </button>
           </div>

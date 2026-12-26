@@ -9,6 +9,8 @@ import { test, expect, type Page } from "@playwright/test";
 test.use({ viewport: { width: 640, height: 400 } });
 
 const SKY = "#sky";
+/** The dark ground alone averages about 12; the sky, live or still, about 40. */
+const BARE_PAGE = 25;
 const CREDIT_LINK = "https://esahubble.org/images/heic1808a/";
 
 test.beforeEach(async ({ page }) => {
@@ -69,17 +71,17 @@ test("draws a picture that keeps moving, and Pause and Resume stop and start it"
   await page.goto("/");
   await settled(page);
   const first = await look(page);
-  expect(mean(first)).toBeGreaterThan(12);
+  expect(mean(first)).toBeGreaterThan(BARE_PAGE);
   expect(Math.max(...first)).toBeGreaterThan(120);
   await page.waitForTimeout(2500);
   expect(difference(first, await look(page))).toBeGreaterThan(0.3);
 
   const toggle = page.locator("[data-cosmos-toggle]");
   await expect(toggle).toHaveText("Pause sky");
-  await expect(toggle).toHaveAttribute("aria-label", "Pause animated starfield");
+  await expect(toggle).toHaveAccessibleName("Pause sky"); // what it shows is what it is called
   await toggle.click();
   await expect(toggle).toHaveText("Resume sky");
-  await expect(toggle).toHaveAttribute("aria-label", "Resume animated starfield");
+  await expect(toggle).toHaveAccessibleName("Resume sky");
   await page.waitForTimeout(300);
   const held = await look(page);
   await page.waitForTimeout(2000);
@@ -103,7 +105,7 @@ test("is still from the start under reduced motion, and pauses if it is turned o
   const toggle = page.locator("[data-cosmos-toggle]");
   await expect(toggle).toHaveText("Resume sky");
   const first = await look(page);
-  expect(mean(first)).toBeGreaterThan(12);
+  expect(mean(first)).toBeGreaterThan(BARE_PAGE);
   await page.waitForTimeout(1500);
   expect(difference(first, await look(page))).toBe(0);
 
@@ -133,6 +135,112 @@ test("Shift sky moves the view on without starting over, and wakes a paused sky"
   await expect(page.locator("[data-cosmos-label]")).toHaveText("Lagoon Nebula");
   await state(page, "live");
   expect(await contexts(page)).toBe(1);
+});
+
+test("a pause in the middle of a shift does not leave the rest of it for Resume", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await settled(page);
+  const toggle = page.locator("[data-cosmos-toggle]");
+  await page.locator("[data-cosmos-shift]").click();
+  await page.waitForTimeout(1200);
+  await toggle.click();
+  await page.waitForTimeout(300);
+  const held = await look(page);
+  await toggle.click();
+  await page.waitForTimeout(700);
+  await toggle.click();
+  await page.waitForTimeout(300);
+  expect(difference(held, await look(page))).toBeLessThan(3);
+});
+
+test.describe("text over the sky", () => {
+  /** Contrast of each piece of homepage text with the 99th percentile of what is behind it. */
+  async function contrasts(page: Page): Promise<Record<string, number>> {
+    const items = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          ".artist-stage__eyebrow, .artist-stage__tagline, .releases-strip__pick > span:last-child"
+        ),
+      ].flatMap((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { left, top, width, height } = range.getBoundingClientRect();
+        // Not what the player or the dock covers
+        const front = document.elementFromPoint(left + width / 2, top + height / 2);
+        if (!front || !(front === element || element.contains(front) || front.contains(element)))
+          return [];
+        const color = getComputedStyle(element)
+          .color.match(/[\d.]+/g)!
+          .map(Number);
+        return [
+          { name: element.textContent!.trim().slice(0, 16), left, top, width, height, color },
+        ];
+      })
+    );
+    const hide = await page.addStyleTag({
+      content: "* { color: transparent !important; transition: none !important }",
+    });
+    const png = (await page.screenshot()).toString("base64");
+    await hide.evaluate((element) => (element as HTMLElement).remove());
+    return page.evaluate(
+      async ([data, texts]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const luminance = (rgb: number[]) => {
+          const [r, g, b] = rgb.map((v) =>
+            v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4
+          );
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const result: Record<string, number> = {};
+        for (const { name, left, top, width, height, color } of texts) {
+          const pixels = context.getImageData(left, top, width, height).data;
+          const behind: number[][] = [];
+          for (let i = 0; i < pixels.length; i += 4) behind.push([...pixels.slice(i, i + 3)]);
+          behind.sort((a, b) => luminance(a) - luminance(b));
+          const bright = behind[Math.floor(behind.length * 0.99)]!;
+          const alpha = color[3] ?? 1;
+          const text = bright.map((v, i) => color[i]! * alpha + v * (1 - alpha));
+          result[name] = (luminance(text) + 0.05) / (luminance(bright) + 0.05);
+        }
+        return result;
+      },
+      [png, items] as const
+    );
+  }
+
+  for (const [width, height] of [
+    [390, 844],
+    [667, 375], // phones on their side: the text reaches most of the way across
+    [844, 390],
+    [720, 450], // a laptop at 200% zoom
+    [1024, 768],
+    [1440, 900],
+  ] as const) {
+    test(`keeps its contrast at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await settled(page);
+      // Moments at which the bright bank has drifted furthest behind the text, and the start
+      for (const moment of [0, 120, 260, 460, 680]) {
+        await page.evaluate((detail) => {
+          dispatchEvent(new CustomEvent("cosmos:seek", { detail }));
+        }, moment);
+        await page.waitForTimeout(250);
+        const found = await contrasts(page);
+        expect(Object.keys(found).length).toBeGreaterThan(1);
+        for (const [name, contrast] of Object.entries(found)) {
+          expect(contrast, `${name} at ${moment} s`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+  }
 });
 
 const contexts = (page: Page) =>
@@ -180,7 +288,7 @@ test("is as good after ten hours", async ({ page }) => {
   await page.evaluate(() => dispatchEvent(new CustomEvent("cosmos:seek", { detail: 36_000 })));
   await page.waitForTimeout(500);
   const later = await look(page);
-  expect(mean(later)).toBeGreaterThan(12);
+  expect(mean(later)).toBeGreaterThan(BARE_PAGE);
   expect(Math.max(...later)).toBeGreaterThan(120);
 });
 
@@ -191,7 +299,9 @@ test.describe("when it cannot be drawn", () => {
       .locator(SKY)
       .evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(background).toContain("/sky/still");
-    await expect.poll(async () => mean(await look(page)), { timeout: 10_000 }).toBeGreaterThan(12);
+    await expect
+      .poll(async () => mean(await look(page)), { timeout: 10_000 })
+      .toBeGreaterThan(BARE_PAGE);
     await expect(page.locator(".artist-stage__name")).toBeVisible();
     // Nothing to shift or pause
     await expect(page.locator("[data-cosmos-shift]")).toBeDisabled();
@@ -202,6 +312,64 @@ test.describe("when it cannot be drawn", () => {
     await page.route("**/sky/gas-*", (route) => route.abort());
     await page.goto("/");
     await expectStill(page);
+  });
+
+  test("so does a browser that cannot decode the pictures", async ({ page }) => {
+    await page.route("**/*.avif", (route) =>
+      route.fulfill({ contentType: "image/avif", body: "not a picture" })
+    );
+    await page.goto("/");
+    await expectStill(page);
+  });
+
+  test("so does a script that never arrives", async ({ page }) => {
+    await page.route(/SpaceBackground.*\.js/, (route) => route.abort());
+    const stills: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/sky/still")) stills.push(request.url());
+    });
+    await page.goto("/");
+    await expect(page.locator("[data-cosmos-toggle]")).toBeDisabled();
+    await page.waitForTimeout(1500);
+    expect(stills).toEqual([]); // not paid for unless it is needed
+    await expect
+      .poll(async () => mean(await look(page)), { timeout: 15_000 })
+      .toBeGreaterThan(BARE_PAGE);
+    await expect(page.locator("[data-cosmos-shift]")).toBeDisabled();
+  });
+
+  test("one failed download is tried again, and the sky comes alive", async ({ page }) => {
+    let failures = 1;
+    await page.route("**/sky/veil-*", (route) =>
+      failures-- > 0 ? route.abort() : route.continue()
+    );
+    await page.goto("/");
+    await state(page, "still");
+    await settled(page);
+    await expect(page.locator("[data-cosmos-toggle]")).toBeEnabled();
+  });
+
+  test("a page change tries again too", async ({ page }) => {
+    let blocked = true;
+    await page.route("**/sky/veil-*", (route) => (blocked ? route.abort() : route.continue()));
+    await page.goto("/");
+    await state(page, "still");
+    await page.waitForTimeout(6000); // past the try it makes by itself
+    await state(page, "still");
+    blocked = false;
+    await page.locator('.blog-panel__more a[href="/blog/"]').click();
+    await expect(page).toHaveURL("/blog/");
+    await state(page, "live");
+  });
+
+  test("a large picture that will not load leaves the small one", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("starfield-quality-preference", "high"));
+    await page.route("**/sky/gas-3072*", (route) => route.abort());
+    const small = page.waitForRequest("**/sky/gas-2048*");
+    await page.goto("/");
+    await small;
+    await state(page, "live");
   });
 
   test("a browser without WebGL2 gets the still frame", async ({ page }) => {
@@ -244,7 +412,7 @@ test.describe("when it cannot be drawn", () => {
     await restoreContext(page);
     await settled(page);
     const first = await look(page);
-    expect(mean(first)).toBeGreaterThan(12);
+    expect(mean(first)).toBeGreaterThan(BARE_PAGE);
     await page.waitForTimeout(2500);
     expect(difference(first, await look(page))).toBeGreaterThan(0.3);
     await expect(page.locator("[data-cosmos-toggle]")).toBeEnabled();
@@ -290,6 +458,7 @@ test.describe("credit", () => {
   for (const [width, height] of [
     [320, 568],
     [390, 844],
+    [640, 360],
     [844, 390],
     [768, 1024],
     [1100, 700],
@@ -318,11 +487,14 @@ test.describe("credit", () => {
           icons: apart(box("footer nav")),
           cookies: apart(box("#cookie-message")),
           motion: apart(box("#motion-prompt")),
+          // One row on a short screen: the credit may take two lines, no more
+          low: innerHeight >= 480 || box(".footer-dock").height < 64,
           inside: credit.left >= 0 && credit.right <= innerWidth && credit.bottom <= innerHeight,
           tapHeight: parseFloat(area.height),
         };
       });
       expect(clear).toMatchObject({ icons: true, cookies: true, motion: true, inside: true });
+      expect(clear.low).toBe(true);
       expect(clear.tapHeight).toBeGreaterThanOrEqual(40);
     });
   }

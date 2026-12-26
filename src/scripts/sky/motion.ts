@@ -137,8 +137,9 @@ export class SkySurge {
     else this.at = Math.min(this.at, SURGE_SECONDS - this.at);
   }
 
-  get active(): boolean {
-    return this.at !== null;
+  /** Back to the everyday speed at once. For a sky that is standing still anyway. */
+  cancel(): void {
+    this.at = null;
   }
 
   /** Height of the hump now, 0 to 1. */

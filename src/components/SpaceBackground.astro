@@ -22,14 +22,18 @@ import MotionPermissionPrompt from "./MotionPermissionPrompt.astro";
 
 <style>
   .sky {
-    /* Only fetched if something below uses it */
-    --sky-still-image: url("/sky/still.avif");
+    /* Only fetched if something below uses it. WebP, because a browser too old for AVIF
+       cannot load the live sky's pictures either and is one that needs this. */
+    --sky-still-image: url("/sky/still.webp");
 
     position: fixed;
     inset: 0;
     width: 100vw;
     height: 100vh;
-    height: 100dvh;
+
+    /* The largest the window gets: a phone's address bar then slides over the sky, where
+       following it would rescale the whole picture each time the bar comes and goes */
+    height: 100lvh;
     z-index: -1;
     overflow: hidden;
     pointer-events: none;
@@ -38,7 +42,28 @@ import MotionPermissionPrompt from "./MotionPermissionPrompt.astro";
 
   @media (max-aspect-ratio: 1 / 1) {
     .sky {
-      --sky-still-image: url("/sky/still-phone.avif");
+      --sky-still-image: url("/sky/still-phone.webp");
+    }
+  }
+
+  /* A phone held sideways: the text reaches further across, so the nebula sits further right */
+  @media (width < 860px) and (min-aspect-ratio: 1 / 1) {
+    .sky {
+      --sky-still-image: url("/sky/still-phone-wide.webp");
+
+      background-position: left center;
+    }
+  }
+
+  /* If the script never arrives, nothing else would end the wait. sky.ts does this itself
+     a little sooner when it is there. */
+  .sky[data-state="loading"] {
+    animation: sky-late 1ms 8s forwards;
+  }
+
+  @keyframes sky-late {
+    to {
+      background-image: var(--sky-still-image);
     }
   }
 

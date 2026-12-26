@@ -254,6 +254,15 @@ const HEADROOM_WINDOWS_TO_UPGRADE = 3;
 /** Frames per window the probe judges. */
 const WINDOW_FRAMES = 60;
 
+/**
+ * Slow windows in a row before dropping a tier. A drop is for the rest of the visit, so
+ * a page change or another busy moment on the page must not be enough to cause one.
+ */
+const SLOW_WINDOWS_TO_DROP = 2;
+
+/** Share of a window's longest frames left out of its average: hitches, not the tier's cost. */
+const HITCH_SHARE = 0.1;
+
 /** Frames ignored after a (re)start: uploads, compiles and the first draws run long. */
 const SETTLING_FRAMES = 10;
 
@@ -267,6 +276,15 @@ const INTERRUPTION_MS = 1000;
 const SLOW_WINDOW_MS = 3000;
 const SLOW_WINDOW_FRAMES = 6;
 
+const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+
+/** Frame rate over a window with its few longest frames left out. */
+function steadyFps(frameTimes: readonly number[]): number {
+  const hitches = Math.ceil(frameTimes.length * HITCH_SHARE);
+  const steady = [...frameTimes].sort((a, b) => a - b).slice(0, -hitches);
+  return (1000 * steady.length) / sum(steady);
+}
+
 export class QualityManager {
   private currentTier: QualityTier;
   private detectedTier: QualityTier;
@@ -275,11 +293,12 @@ export class QualityManager {
   /** Lowered whenever a tier proves too slow, so the probe never bounces back up to it. */
   private ceilingTier: QualityTier;
   private headroomWindows = 0;
+  private slowWindows = 0;
   private userOverride: QualityTier | null = null;
   private gpuString: string | null = null;
   private deviceMemory: number | null = null;
   private isMobile: boolean;
-  /** Frame times in ms, newest last */
+  /** Frame times in ms of the window being filled */
   private frameTimes: number[] = [];
   private lastFrameTime: number | null = null;
   private settling = SETTLING_FRAMES;
@@ -460,6 +479,7 @@ export class QualityManager {
     this.frameTimes = [];
     this.lastFrameTime = null;
     this.headroomWindows = 0;
+    this.slowWindows = 0;
     this.settling = SETTLING_FRAMES;
     this.lastGapWasLong = false;
   }
@@ -488,56 +508,58 @@ export class QualityManager {
     }
 
     this.frameTimes.push(frameTime);
-    if (this.frameTimes.length > WINDOW_FRAMES) this.frameTimes.shift();
-
-    const total = this.frameTimes.reduce((a, b) => a + b, 0);
+    const total = sum(this.frameTimes);
     const slowWindow = total >= SLOW_WINDOW_MS && this.frameTimes.length >= SLOW_WINDOW_FRAMES;
     if (this.frameTimes.length === WINDOW_FRAMES || slowWindow) {
-      this.checkAdaptiveQuality((1000 * this.frameTimes.length) / total);
+      const times = this.frameTimes;
+      this.frameTimes = [];
+      this.checkAdaptiveQuality(steadyFps(times));
     }
   }
 
   /**
-   * The capability probe. Sustained frame rate below target drops a tier and
-   * lowers the ceiling; sustained full frame rate for a few windows tries the
+   * The capability probe, asked once per window. Sustained frame rate below target
+   * drops a tier and lowers the ceiling; sustained full frame rate for a few windows tries the
    * next tier up, as far as the ceiling allows. The animation loop throttles
    * to each tier's target FPS, so "full frame rate" means the tier is holding
    * its own target, not that the display is faster.
    */
-  private checkAdaptiveQuality(avgFps: number): void {
+  private checkAdaptiveQuality(fps: number): void {
     const targetFps = QUALITY_PRESETS[this.currentTier].targetFps;
 
     // Downgrade if consistently below 80% of target
-    if (avgFps < targetFps * 0.8) {
+    if (fps < targetFps * 0.8) {
+      this.headroomWindows = 0;
+      if (++this.slowWindows < SLOW_WINDOWS_TO_DROP) return;
       const newTier = this.lowerTier(this.currentTier);
       if (newTier !== this.currentTier) {
         this.ceilingTier = newTier;
-        this.adaptTo(newTier, avgFps);
+        this.adaptTo(newTier, fps);
       }
       return;
     }
+    this.slowWindows = 0;
 
     // Upgrade after sustained headroom, never past the ceiling
-    if (avgFps < targetFps * 0.97) {
+    if (fps < targetFps * 0.97) {
       this.headroomWindows = 0;
       return;
     }
     this.headroomWindows++;
-    this.frameTimes = []; // The next window is a new one
     if (this.headroomWindows >= HEADROOM_WINDOWS_TO_UPGRADE) {
       this.headroomWindows = 0;
       const newTier = this.higherTier(this.currentTier);
       if (newTier !== this.currentTier && tierValue(newTier) <= tierValue(this.ceilingTier)) {
-        this.adaptTo(newTier, avgFps);
+        this.adaptTo(newTier, fps);
       }
     }
   }
 
-  private adaptTo(tier: QualityTier, avgFps: number): void {
+  private adaptTo(tier: QualityTier, fps: number): void {
     if (import.meta.env.DEV) {
       // eslint-disable-next-line no-console
       console.log(
-        `[Quality] Adaptive change: ${this.currentTier} -> ${tier} (avg FPS: ${avgFps.toFixed(1)})`
+        `[Quality] Adaptive change: ${this.currentTier} -> ${tier} (${fps.toFixed(1)} FPS)`
       );
     }
     this.currentTier = tier;

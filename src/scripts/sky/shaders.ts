@@ -42,6 +42,7 @@ uniform vec4 uVeilBox;
 uniform float uAspect;
 uniform float uDetail;        // strength of the fine filaments
 uniform vec4 uTextArea;       // centre xy and spread xy of the headline, in screen fractions
+uniform vec2 uTextHold;       // half size xy of the part of it held back in full
 uniform float uCeiling;       // brightest the broad glow may be there
 
 // Depths, in the units the camera moves in
@@ -153,7 +154,7 @@ void main() {
 
   // Behind the headline a bright bank of gas is held under a ceiling as it drifts past.
   // Only the broad glow is measured, so the fine structure in it keeps its contrast.
-  vec2 t = (vUv - uTextArea.xy) / uTextArea.zw;
+  vec2 t = max(abs(vUv - uTextArea.xy) - uTextHold, 0.0) / uTextArea.zw;
   float behindText = smoothstep(0.2, 0.55, exp(-dot(t, t)));
   float glow = dot(glowDeep, vec3(0.2126, 0.7152, 0.0722)) * fade;
   float over = glow * (1.0 + 1.1 * glow) * behindText / uCeiling;
@@ -309,6 +310,7 @@ uniform sampler2D tScene;
 uniform float uExposure;
 uniform float uSeed;
 uniform vec4 uTextArea;  // centre xy and spread xy of the headline, in screen fractions
+uniform vec2 uTextHold;  // half size xy of the part of it held back in full
 uniform vec2 uTextLimit; // highlight compression and overall dimming there
 
 float hash(vec2 p) {
@@ -323,7 +325,7 @@ void main() {
 
   // Soft brightness limit round the headline. It holds back bright values far more
   // than dark ones, so there is no visible box.
-  vec2 t = (vUv - uTextArea.xy) / uTextArea.zw;
+  vec2 t = max(abs(vUv - uTextArea.xy) - uTextHold, 0.0) / uTextArea.zw;
   float near = exp(-dot(t, t));
   float l = dot(c, LUMINANCE);
   c *= mix(1.0, 1.0 / (1.0 + l * uTextLimit.x), near) * (1.0 - uTextLimit.y * near);

@@ -71,6 +71,7 @@ export class NebulaRenderer {
   private readonly cameraUniform = { value: new THREE.Vector4() };
   private readonly aspectUniform = { value: 1 };
   private readonly textAreaUniform = { value: new THREE.Vector4() };
+  private readonly textHoldUniform = { value: new THREE.Vector2() };
   private readonly skyUniform: THREE.IUniform<THREE.Texture | null> = { value: null };
 
   private readonly gasUniforms: Uniforms;
@@ -84,9 +85,12 @@ export class NebulaRenderer {
   /** The last gas drawn before a change of quality, fading out */
   private previousGas: THREE.WebGLRenderTarget | null = null;
   private previousWeight = 0;
+  /** The composition's own exposure for this window shape */
+  private exposure = 1;
 
   private field: StarField | null = null;
   private fieldAspect = 0;
+  private fieldCore = 0;
   private stars: THREE.Points | null = null;
   private starsShown = 0;
 
@@ -94,9 +98,12 @@ export class NebulaRenderer {
   private textureSet: TextureSet | null = null;
   private pictures: Pictures | null = null;
   private loadingLarge = false;
+  /** The large set would not load: asking again at every resize would not help */
+  private largeFailed = false;
   private qualityRequest = 0;
   private lastView: SkyView | null = null;
-  private disposed = false;
+  /** Counts graphics contexts: what was loaded for one is no use in the next */
+  private contextCount = 0;
 
   private constructor(renderer: THREE.WebGLRenderer, quality: QualityConfig, starBudget: number) {
     this.renderer = renderer;
@@ -123,6 +130,7 @@ export class NebulaRenderer {
       uAspect: this.aspectUniform,
       uDetail: { value: 0.6 },
       uTextArea: this.textAreaUniform,
+      uTextHold: this.textHoldUniform,
       uCeiling: { value: 1 },
     };
     this.gasMaterial = this.createGasMaterial(quality);
@@ -160,6 +168,7 @@ export class NebulaRenderer {
       uExposure: { value: 1 },
       uSeed: { value: 0 },
       uTextArea: this.textAreaUniform,
+      uTextHold: this.textHoldUniform,
       uTextLimit: { value: new THREE.Vector2() },
     });
   }
@@ -179,17 +188,22 @@ export class NebulaRenderer {
     return new NebulaRenderer(renderer, quality, starBudget);
   }
 
-  /** Loads the pictures for the current size and compiles the shaders. Call resize() first. */
+  /**
+   * Loads the pictures for the current size and compiles the shaders. Call resize() first,
+   * and call this again after a failure or once a lost context is back.
+   */
   async load(): Promise<void> {
-    const set = this.wantedTextureSet();
-    const [pictures, envelope, filament] = await Promise.all([
-      loadPictures(set),
+    const context = this.contextCount;
+    const [{ set, pictures }, envelope, filament] = await Promise.all([
+      this.loadWantedPictures(),
       loadTexture(ENVELOPE, THREE.ClampToEdgeWrapping, { mipmaps: false }),
       loadTexture(FILAMENT, THREE.RepeatWrapping, { flipY: true }),
     ]);
+    if (context !== this.contextCount) throw new Error("The graphics context has changed");
     this.gasUniforms.tEnvelope!.value = envelope;
     this.gasUniforms.tFilament!.value = filament;
     await this.upload([envelope, filament, ...Object.values(pictures)]);
+    if (context !== this.contextCount) throw new Error("The graphics context has changed");
     this.usePictures(set, pictures);
     await this.compile([this.gasMaterial, this.upscale, this.final], this.stars);
     void this.upgradePictures(); // the window may have grown meanwhile
@@ -211,7 +225,7 @@ export class NebulaRenderer {
     if (shaderChanged) {
       const material = this.createGasMaterial(quality);
       await this.compile([material]);
-      if (this.disposed || request !== this.qualityRequest) {
+      if (request !== this.qualityRequest) {
         material.dispose();
         return;
       }
@@ -252,8 +266,7 @@ export class NebulaRenderer {
       z,
       roll
     );
-    this.final.uniforms.uExposure!.value =
-      skyLayout(this.aspectUniform.value).exposure * view.brightness;
+    this.final.uniforms.uExposure!.value = this.exposure * view.brightness;
     this.final.uniforms.uSeed!.value = grainSeedAt(view.drift);
 
     const { renderer } = this;
@@ -263,25 +276,16 @@ export class NebulaRenderer {
     this.drawQuad(this.final, null);
   }
 
-  /** After a lost context comes back, half-finished fades have nothing to fade from. */
+  /**
+   * After a lost context comes back nothing drawn or uploaded before is left: no frame to
+   * fade from, and no pictures until load() has run again.
+   */
   handleContextRestored(): void {
+    this.contextCount++;
+    this.lastView = null;
+    this.pictures = null;
+    this.textureSet = null;
     this.dropPreviousGas();
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    this.dropPreviousGas();
-    this.gasTarget?.dispose();
-    this.sceneTarget?.dispose();
-    this.stars?.geometry.dispose();
-    this.quad.geometry.dispose();
-    for (const material of [this.gasMaterial, this.upscale, this.starMaterial, this.final]) {
-      material.dispose();
-    }
-    for (const name of ["tGas", "tRidge", "tVeil", "tEnvelope", "tFilament"]) {
-      (this.gasUniforms[name]!.value as THREE.Texture | null)?.dispose();
-    }
-    this.renderer.dispose();
   }
 
   // ---- Sizes ---------------------------------------------------------------------
@@ -316,13 +320,15 @@ export class NebulaRenderer {
     }
 
     const aspect = buffer.width / buffer.height;
-    const layout = skyLayout(aspect);
+    const layout = skyLayout(aspect, width);
     this.aspectUniform.value = aspect;
     (this.gasUniforms.uGasBox!.value as THREE.Vector4).set(...layout.gas);
     (this.gasUniforms.uRidgeBox!.value as THREE.Vector4).set(...layout.ridge);
     (this.gasUniforms.uVeilBox!.value as THREE.Vector4).set(...layout.veil);
     this.gasUniforms.uDetail!.value = ratio > 1.3 ? 0.85 : 0.6; // finer pixels hold more
     this.textAreaUniform.value.set(...layout.textArea);
+    this.textHoldUniform.value.set(...layout.textHold);
+    this.exposure = layout.exposure;
     this.gasUniforms.uCeiling!.value = layout.textCeiling;
     (this.final.uniforms.uTextLimit!.value as THREE.Vector2).set(...layout.textLimit);
     this.starMaterial.uniforms.uPixelRatio!.value = ratio;
@@ -345,11 +351,13 @@ export class NebulaRenderer {
   private fitStars(aspect: number, core: readonly [number, number]): void {
     const turned = this.fieldAspect < 1 !== aspect < 1;
     const outgrown = aspect > this.fieldAspect * 1.01 || aspect < this.fieldAspect * 0.55;
-    if (this.stars && !turned && !outgrown) return;
+    const recomposed = Math.abs(core[0] - this.fieldCore) > 0.1; // the cluster moved with the cavity
+    if (this.stars && !turned && !outgrown && !recomposed) return;
 
     // Room to spare when a window is being dragged wider, so this happens rarely
     const roomy = this.stars && !turned ? aspect * 1.2 : aspect;
     this.fieldAspect = turned || !this.stars ? aspect : roomy;
+    this.fieldCore = core[0];
     this.field = buildStarField(this.fieldAspect, this.starBudget, core);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(this.field.positions, 3));
@@ -435,28 +443,42 @@ export class NebulaRenderer {
     if (old) Object.values(old).forEach((texture) => texture.dispose());
   }
 
+  /** The set that suits this size, or the small one if the large one will not load. */
+  private async loadWantedPictures(): Promise<{ set: TextureSet; pictures: Pictures }> {
+    if (this.wantedTextureSet() === "large") {
+      try {
+        return { set: "large", pictures: await loadPictures("large") };
+      } catch {
+        this.largeFailed = true;
+      }
+    }
+    return { set: "small", pictures: await loadPictures("small") };
+  }
+
   /** Swaps in the large pictures once they are worth it. Never swaps back: they are paid for. */
   private async upgradePictures(): Promise<void> {
-    if (this.textureSet !== "small" || this.loadingLarge) return;
+    if (this.textureSet !== "small" || this.loadingLarge || this.largeFailed) return;
     if (this.wantedTextureSet() !== "large") return;
+    const context = this.contextCount;
     this.loadingLarge = true;
     try {
       const pictures = await loadPictures("large");
       await this.upload(Object.values(pictures));
-      if (this.disposed) Object.values(pictures).forEach((texture) => texture.dispose());
-      else this.usePictures("large", pictures);
+      if (context === this.contextCount) this.usePictures("large", pictures);
     } catch {
-      // The small set goes on doing the job
+      this.largeFailed = true; // the small set goes on doing the job
     } finally {
       this.loadingLarge = false;
     }
   }
 
-  /** Sends textures to the GPU one per frame, so a large one never stalls several frames. */
+  /** Sends textures to the GPU one at a time, with room for a frame in between. */
   private async upload(textures: THREE.Texture[]): Promise<void> {
     for (const texture of textures) {
-      if (this.disposed) return;
       this.renderer.initTexture(texture);
+      // The GPU has its own copy now. A decoded picture is up to 25 MB, so let go of it:
+      // after a lost context load() fetches it again from the browser's cache.
+      if (isBitmap(texture.image)) texture.image.close();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
@@ -552,7 +574,7 @@ function supportsHalfFloatTargets(gl: WebGL2RenderingContext): boolean {
 async function loadPictures(set: TextureSet): Promise<Pictures> {
   const names = PICTURES[set];
   const [gas, ridge, veil] = await Promise.all([
-    loadTexture(names.gas, THREE.MirroredRepeatWrapping),
+    loadTexture(names.gas, THREE.MirroredRepeatWrapping, { large: true }),
     loadTexture(names.ridge, THREE.MirroredRepeatWrapping),
     loadTexture(names.veil, THREE.MirroredRepeatWrapping),
   ]);
@@ -563,13 +585,9 @@ async function loadPictures(set: TextureSet): Promise<Pictures> {
 async function loadTexture(
   name: string,
   wrap: THREE.Wrapping,
-  { mipmaps = true, flipY = false } = {}
+  { mipmaps = true, flipY = false, large = false } = {}
 ): Promise<THREE.Texture> {
-  const image = new Image();
-  image.decoding = "async";
-  image.fetchPriority = "low"; // never ahead of the page's own content
-  image.src = BASE + name;
-  await image.decode();
+  const image = await (large ? loadBitmap(name) : loadImage(name));
   const texture = new THREE.Texture(image);
   texture.wrapS = wrap;
   texture.wrapT = wrap;
@@ -580,4 +598,33 @@ async function loadTexture(
   texture.flipY = flipY;
   texture.needsUpdate = true;
   return texture;
+}
+
+async function loadImage(name: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.decoding = "async";
+  image.fetchPriority = "low"; // never ahead of the page's own content
+  image.src = BASE + name;
+  await image.decode();
+  return image;
+}
+
+/**
+ * Browsers decode an image element a second time, on the main thread, while it is sent to
+ * the GPU: over 100 ms for the gas. A bitmap is decoded once, off the main thread. Only the
+ * gas is large enough to need it. The others stay image elements, because older versions of
+ * Safari and Firefox are unreliable about a bitmap's alpha and orientation.
+ */
+async function loadBitmap(name: string): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap !== "function") return loadImage(name);
+  const response = await fetch(BASE + name, { priority: "low" });
+  if (!response.ok) throw new Error(`${name}: ${response.status}`);
+  return createImageBitmap(await response.blob(), {
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none",
+  });
+}
+
+function isBitmap(image: unknown): image is ImageBitmap {
+  return typeof ImageBitmap === "function" && image instanceof ImageBitmap;
 }

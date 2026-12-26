@@ -580,6 +580,19 @@ footer nav ul li a .social-icon {
   .footer-dock .sky-credit {
     padding-block: 0.15rem;
   }
+
+  /* The links keep their 44px each and no more, so the credit fits on two lines */
+  .footer-dock nav {
+    flex: none;
+  }
+
+  footer nav ul {
+    gap: 0;
+  }
+
+  footer nav ul li a {
+    padding-inline: 0.35rem;
+  }
 }
 
 /* =============================================

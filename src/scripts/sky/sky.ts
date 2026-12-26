@@ -33,8 +33,14 @@ const MAX_STEP_SECONDS = 0.1;
 /** Early frames up to this much are close enough: timers and displays do not agree exactly. */
 const FRAME_TOLERANCE_MS = 2;
 
-/** Show the still if the pictures are taking this long; the live sky fades in over it. */
+/**
+ * Show the still if the pictures are not here this long after the page opened; the live
+ * sky fades in over it. SpaceBackground.astro does the same if this script never arrives.
+ */
 const SLOW_LOAD_MS = 8000;
+
+/** How soon to try again after a failed download. Later tries wait for something to change. */
+const RETRY_MS = 5000;
 
 class Sky {
   private readonly element: HTMLElement;
@@ -61,8 +67,10 @@ class Sky {
   private stale = false;
   private sizeChanged = false;
   private size = "";
-  private ready = false;
   private contextLost = false;
+  /** Counts attempts at loading: only the latest one may change anything */
+  private loadAttempt = 0;
+  private loadFailed = false;
 
   private constructor(
     element: HTMLElement,
@@ -97,6 +105,12 @@ class Sky {
         () => {} // context lost meanwhile: the new tier is tried again when next asked for
       );
     });
+    setTimeout(
+      () => {
+        if (this.state === "loading") this.setState("still");
+      },
+      Math.max(0, SLOW_LOAD_MS - performance.now())
+    );
     void this.load(nebula);
   }
 
@@ -130,19 +144,24 @@ class Sky {
   }
 
   private async load(nebula: NebulaRenderer): Promise<void> {
-    const slow = setTimeout(() => {
-      if (this.state === "loading") this.setState("still");
-    }, SLOW_LOAD_MS);
+    const attempt = ++this.loadAttempt;
+    this.loadFailed = false;
     try {
       this.fitToElement(nebula);
       await nebula.load();
-      this.ready = true;
-      if (!this.contextLost) this.goLive();
+      // While the context is lost there is nothing to draw on: its return loads again
+      if (attempt === this.loadAttempt && !this.contextLost) this.goLive();
     } catch {
+      if (attempt !== this.loadAttempt) return;
+      this.loadFailed = true;
       this.setState("still");
-    } finally {
-      clearTimeout(slow);
+      if (attempt === 1) setTimeout(() => this.retryLoad(), RETRY_MS);
     }
+  }
+
+  /** After a failed download: once by itself, then when the network or the page changes. */
+  private retryLoad(): void {
+    if (this.nebula && this.loadFailed && !this.contextLost) void this.load(this.nebula);
   }
 
   private goLive(): void {
@@ -163,7 +182,7 @@ class Sky {
   private listen(): void {
     window.addEventListener("cosmos:shift", () => this.shift());
     window.addEventListener("cosmos:toggle-pause", () => {
-      if (this.state !== "still") this.setPaused(!this.paused);
+      if (this.state === "live") this.setPaused(!this.paused);
     });
     window.addEventListener("cosmos:request-state", () => this.announce());
     window.addEventListener("cosmos:seek", (event) => {
@@ -174,7 +193,8 @@ class Sky {
     new ResizeObserver(() => this.onSizeChange()).observe(this.element);
     window.addEventListener("resize", () => this.onSizeChange()); // also a new pixel ratio
     document.addEventListener("visibilitychange", () => this.onVisibilityChange());
-    document.addEventListener("astro:after-swap", () => this.refresh());
+    document.addEventListener("astro:after-swap", () => this.onPageChange());
+    window.addEventListener("online", () => this.retryLoad());
   }
 
   /** "Shift sky": the clock surges and the view glides on. Wakes a paused sky, as it always has. */
@@ -187,8 +207,10 @@ class Sky {
   private setPaused(paused: boolean): void {
     if (paused !== this.paused) {
       this.paused = paused;
-      if (paused) this.clock.pause(performance.now());
-      else {
+      if (paused) {
+        this.clock.pause(performance.now());
+        this.surge.cancel(); // or Resume would set off at the speed of the surge
+      } else {
         this.quality?.restartProbe(); // the pause was not a slow frame
         this.wake();
       }
@@ -205,7 +227,7 @@ class Sky {
   private announce(): void {
     window.dispatchEvent(
       new CustomEvent("cosmos:state", {
-        detail: { formation: SKY_NAME, paused: this.paused, available: this.state !== "still" },
+        detail: { formation: SKY_NAME, paused: this.paused, available: this.state === "live" },
       })
     );
   }
@@ -217,7 +239,15 @@ class Sky {
     this.refresh();
   }
 
+  /** An in-site navigation has put the next page in. The sky goes on; the page is busy. */
+  private onPageChange(): void {
+    this.quality?.restartProbe();
+    this.retryLoad();
+    this.refresh();
+  }
+
   private onVisibilityChange(): void {
+    this.quality?.restartProbe(); // the frame already asked for may only come on return
     if (document.hidden) this.clock.pause(performance.now());
     else this.wake();
   }
@@ -230,8 +260,9 @@ class Sky {
 
   private onContextRestored(): void {
     this.contextLost = false;
-    this.nebula?.handleContextRestored();
-    if (this.ready) this.goLive();
+    if (!this.nebula) return;
+    this.nebula.handleContextRestored();
+    void this.load(this.nebula);
   }
 
   // ---- Frames ----------------------------------------------------------------------
