@@ -1,4 +1,5 @@
 ---
+import Favicons from "../components/Favicons.astro";
 import { ClientRouter } from "astro:transitions";
 import SkyCredit from "../components/SkyCredit.astro";
 import SpaceBackground from "../components/SpaceBackground.astro";
@@ -27,7 +28,7 @@ const description = "The page you're looking for doesn't exist.";
       crossorigin
     />
     <link rel="stylesheet" type="text/css" href={stylesheetHref()} />
-    <link rel="icon" href="/favicons/fav32.ico" type="image/x-icon" sizes="32x32" />
+    <Favicons />
 
     <style>
       .error-page {
