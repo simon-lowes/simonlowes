@@ -496,7 +496,21 @@ test.describe("Picking a song on the homepage", () => {
     expect(await shown(page)).toEqual(last);
   });
 
-  test("with only Bandcamp's audio blocked, the relay plays instead of a silent player", async ({
+  test("loading the page asks nothing of Bandcamp's audio host", async ({ page }) => {
+    // Every unsigned t4.bcbits.com URL answers 403, which browsers log as a
+    // console error on every visit; the audio host is only checked on use
+    const audioHost: string[] = [];
+    await workingBandcamp(page);
+    page.on("request", (r) => {
+      if (new URL(r.url()).hostname === "t4.bcbits.com") audioHost.push(r.url());
+    });
+    await open(page);
+    await expect(embed(page)).toHaveAttribute("src", /^https:\/\/bandcamp\.com\/EmbeddedPlayer/);
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+    expect(audioHost).toEqual([]);
+  });
+
+  test("with only Bandcamp's audio blocked, the relay takes over once the player is used", async ({
     page,
   }) => {
     await workingBandcamp(page);
@@ -505,7 +519,26 @@ test.describe("Picking a song on the homepage", () => {
       route.request().url().endsWith("/health") ? health(route, true) : stub(route)
     );
     await open(page);
+    // Bandcamp's own player shows first: nothing has been played yet
+    await expect(embed(page)).toHaveAttribute("src", /^https:\/\/bandcamp\.com\/EmbeddedPlayer/);
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+    // Reaching into it (to press play) checks the audio host, and the relay
+    // replaces what would have been a silent player
+    await embed(page).click();
     await expect(embed(page)).toHaveAttribute("src", /player\.simonlowes\.com\/EmbeddedPlayer/);
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+  });
+
+  test("with Bandcamp's audio reachable, using the player keeps Bandcamp", async ({ page }) => {
+    await workingBandcamp(page);
+    await open(page);
+    await expect(bar(page)).toHaveClass(/is-loaded/);
+    const checked = page.waitForRequest((r) => new URL(r.url()).hostname === "t4.bcbits.com");
+    await embed(page).click();
+    await checked;
+    // Give a (wrong) swap the chance to happen before checking it did not
+    await page.waitForTimeout(500);
+    await expect(embed(page)).toHaveAttribute("src", /^https:\/\/bandcamp\.com\/EmbeddedPlayer/);
     await expect(bar(page)).toHaveClass(/is-loaded/);
   });
 
