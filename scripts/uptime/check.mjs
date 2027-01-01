@@ -13,6 +13,10 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ];
 mkdirSync("uptime-shots", { recursive: true });
+// Console errors from these exact URLs are known and harmless. Bandcamp's audio
+// host answers 403 to anything but a signed stream URL, and the player probes
+// its root to learn whether the host is reachable at all (a 403 says it is).
+const IGNORED_ERROR_URLS = new Set(["https://t4.bcbits.com/"]);
 
 const browser = await chromium.launch();
 const report = [];
@@ -20,10 +24,12 @@ for (const s of sites) {
   for (const vp of VIEWPORTS) {
     const problems = [];
     const page = await browser.newPage({ viewport: vp });
-    page.on(
-      "console",
-      (m) => m.type() === "error" && problems.push(`console: ${m.text().slice(0, 200)}`)
-    );
+    page.on("console", (m) => {
+      if (m.type() !== "error") return;
+      const from = m.location()?.url ?? "";
+      if (IGNORED_ERROR_URLS.has(from)) return;
+      problems.push(`console: ${m.text().slice(0, 200)}${from ? ` (${from.slice(0, 150)})` : ""}`);
+    });
     // A cancelled request (net::ERR_ABORTED) is not a fault: the Bandcamp player's
     // HEAD probes and its iframe size switch report as aborted while working fine.
     page.on("requestfailed", (r) => {

@@ -745,7 +745,12 @@ const nativeLabel = `Site player: ${artistName}`;
    * still fires `load`. All must answer before the embed is even requested.
    */
   const BCBITS_PROBE = "https://s4.bcbits.com/img/bclogo.png";
-  /** Where the audio itself comes from. Blocked alone, it leaves a perfect player that is silent. */
+  /**
+   * Where the audio itself comes from. Blocked alone, it leaves a perfect player
+   * that is silent. Every unsigned URL on this host answers 403, which browsers
+   * log as a console error, so it is only probed once the visitor reaches into
+   * the player (to press play), never on page load.
+   */
   const STREAM_PROBE = "https://t4.bcbits.com/";
   /**
    * How long the embed gets, after its HTML has loaded, to report ready
@@ -1045,6 +1050,8 @@ const nativeLabel = `Site player: ${artistName}`;
     /** The host that last delivered a working player: later loads go straight to it. */
     let working: Source | null = null;
     let proxyTried = false;
+    /** Whether Bandcamp's audio host has been checked since the player was used. */
+    let streamChecked = false;
     const proxyOrigin = root.dataset.proxyOrigin ?? "";
     const proxyHealth = root.dataset.proxyHealth ?? "";
     const allowedOrigins = new Set([BANDCAMP_ORIGIN, proxyOrigin].filter(Boolean));
@@ -1179,6 +1186,7 @@ const nativeLabel = `Site player: ${artistName}`;
     const teardown = (): void => {
       window.clearTimeout(graceTimer);
       window.removeEventListener("message", onMessage);
+      window.removeEventListener("blur", onWindowBlur);
       wide.removeEventListener("change", load);
       document.removeEventListener(SONG_REQUEST, onRequest);
       document.removeEventListener("astro:after-swap", onAfterSwap);
@@ -1189,6 +1197,43 @@ const nativeLabel = `Site player: ${artistName}`;
         native?.pause();
         teardown();
       }
+    };
+
+    /**
+     * The visitor has reached into Bandcamp's own player (most likely to press
+     * play): check its audio host now. Blocked alone, it leaves a player that
+     * looks fine and stays silent, so the relay takes over. Done here, not on
+     * page load, because the probe's 403 is logged as a console error.
+     */
+    const checkStream = (): void => {
+      if (streamChecked || !frame || document.activeElement !== frame) return;
+      if (source !== "bandcamp" || !root.classList.contains("is-loaded")) return;
+      streamChecked = true;
+      const mine = check;
+      probe(STREAM_PROBE).catch(() => {
+        // Another song was picked or another host took over meanwhile
+        if (mine !== check || !root.isConnected || source !== "bandcamp") return;
+        // A later Bandcamp load (after a pick) is checked again when used
+        streamChecked = false;
+        working = null;
+        root.classList.remove("is-loaded");
+        replaceFrame();
+        tryProxy();
+      });
+    };
+
+    /**
+     * A cross-origin player gives no sign of being used except focus moving
+     * into its iframe, which blurs this window. activeElement is read on the
+     * next task because some browsers update it only after `blur`.
+     */
+    const onWindowBlur = (): void => {
+      if (!root.isConnected) {
+        native?.pause();
+        teardown();
+        return;
+      }
+      window.setTimeout(checkStream, 0);
     };
 
     const onMessage = (event: MessageEvent): void => {
@@ -1227,6 +1272,8 @@ const nativeLabel = `Site player: ${artistName}`;
       root.classList.add("is-loaded");
       publishSong(root, song.slug);
       setLabel();
+      // Clicked into the player before it was ready: no blur will follow
+      checkStream();
     };
 
     const load = (): void => {
@@ -1252,9 +1299,10 @@ const nativeLabel = `Site player: ${artistName}`;
         return;
       }
       const moot = (): boolean => mine !== check || !root.isConnected;
-      // Bandcamp's page, its CDN and its audio host must all answer; a blocked CDN
-      // leaves a blank player that still fires `load`, blocked audio a silent one.
-      Promise.all([probe(src), probe(BCBITS_PROBE), probe(STREAM_PROBE)])
+      // Bandcamp's page and its CDN must both answer; a blocked CDN leaves a blank
+      // player that still fires `load`. The audio host is checked on use instead
+      // (see checkStream).
+      Promise.all([probe(src), probe(BCBITS_PROBE)])
         .then(() => {
           if (!moot()) setSrc("bandcamp");
         })
@@ -1302,6 +1350,7 @@ const nativeLabel = `Site player: ${artistName}`;
     };
 
     window.addEventListener("message", onMessage);
+    window.addEventListener("blur", onWindowBlur);
     document.addEventListener("astro:after-swap", onAfterSwap);
     document.addEventListener(SONG_REQUEST, onRequest);
     wide.addEventListener("change", load);
